@@ -79,6 +79,28 @@ class MeetingStatusUpdateServiceIntegrationTest extends AbstractIntegrationTest 
     }
 
     @Test
+    void updateMeetingStatuses_passiveTeamMeetingIsNotClosed() {
+        // Arrange
+        var pastDate = OffsetDateTime.now().minusDays(4);
+
+        var passiveMeeting = new Meeting();
+        passiveMeeting.setStartDate(pastDate);
+        passiveMeeting.setTeamStatus(TeamStatus.MANY_ISSUES);
+        passiveMeeting.setTeamCardId(UUID.randomUUID());
+        passiveMeeting.setTeamCardPassive(true);
+        passiveMeeting.setStatus(MeetingStatus.SCHEDULED);
+
+        meetingRepository.save(passiveMeeting);
+
+        // Act
+        meetingStatusUpdateService.updateMeetingStatuses();
+
+        // Assert
+        var updatedMeeting = meetingRepository.findById(passiveMeeting.getId()).orElseThrow();
+        Assertions.assertEquals(MeetingStatus.SCHEDULED, updatedMeeting.getStatus());
+    }
+
+    @Test
     void updateMeetingStatuses_notHappenedSuccess() {
         // Arrange
         var pastDate = OffsetDateTime.now().minusDays(4);

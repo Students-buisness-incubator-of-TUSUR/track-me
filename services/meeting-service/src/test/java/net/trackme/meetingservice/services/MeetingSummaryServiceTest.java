@@ -69,6 +69,14 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
         tooOldMeeting.setStatus(MeetingStatus.SCHEDULED);
         meetingRepository.save(tooOldMeeting);
 
+        Meeting passiveMeeting = new Meeting();
+        passiveMeeting.setTeamCardId(UUID.randomUUID());
+        passiveMeeting.setNumber("PASSIVE-5");
+        passiveMeeting.setStartDate(OffsetDateTime.now().minusDays(3));
+        passiveMeeting.setStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
+        passiveMeeting.setTeamCardPassive(true);
+        meetingRepository.save(passiveMeeting);
+
         meetingSummaryService.reportAboutNotHappenedMeetings();
 
         verify(kafkaTemplate).send(messageCaptor.capture());

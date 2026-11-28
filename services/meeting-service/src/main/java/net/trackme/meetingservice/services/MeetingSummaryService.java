@@ -75,6 +75,9 @@ public class MeetingSummaryService {
 
         List<MeetingSummaryEvent> meetingSummaryEvents = new ArrayList<>();
         for (Meeting meeting : meetings) {
+            if (Boolean.TRUE.equals(meeting.getTeamCardPassive())) {
+                continue;
+            }
             String trackerFullName = meeting.getTrackerFullName() != null
                     ? meeting.getTrackerFullName()
                     : "Не назначен";

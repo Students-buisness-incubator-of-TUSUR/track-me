@@ -27,10 +27,27 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID>, JpaSpec
      * @param pageable параметры пагинации
      * @return список встреч, соответствующих критериям
      */
-    List<Meeting> findByStatusAndStartDateBefore(
+    List<Meeting> findByStatusAndStartDateBeforeAndTeamCardPassiveFalse(
             MeetingStatus status,
             OffsetDateTime before,
             Pageable pageable);
+
+    /**
+     * Находит все встречи команды с указанным статусом.
+     *
+     * @param teamCardId идентификатор карточки команды
+     * @param status     статус встречи
+     * @return список встреч команды
+     */
+    List<Meeting> findAllByTeamCardIdAndStatus(UUID teamCardId, MeetingStatus status);
+
+    /**
+     * Находит встречи команды, закрытые автоматически при её отчислении.
+     *
+     * @param teamCardId идентификатор карточки команды
+     * @return список встреч, требующих удаления при восстановлении команды
+     */
+    List<Meeting> findAllByTeamCardIdAndClosedByExpulsionTrue(UUID teamCardId);
 
     /**
      * Проверяет существование встречи для команды в указанном временном диапазоне.

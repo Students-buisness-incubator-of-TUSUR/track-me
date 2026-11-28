@@ -4,6 +4,7 @@ import net.trackme.backend.BaseApplicationTest;
 import net.trackme.backend.domain.ReadinessLevel;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
+import net.trackme.backend.domain.MeetingGrade;
 import net.trackme.backend.models.MeetingStatus;
 import net.trackme.backend.models.TeamCardStatus;
 import net.trackme.backend.repos.NtiMarketRepository;
@@ -105,6 +106,75 @@ class TeamCardMeetingsServiceImplTest extends BaseApplicationTest {
         Assertions.assertEquals(
                 BigDecimal.ONE.setScale(2, RoundingMode.HALF_UP),
                 expectedTeamCard.getAverageGrade());
+    }
+
+    @Test
+    @WithMockUser(value = BaseApplicationTest.USER, roles = "TRACKER")
+    void increaseMeetingCount_passiveTeam_keepsAverageGrade() {
+        var ntiMarket = ntiMarketRepository.findAll().getFirst();
+        var existingMeetingId = UUID.randomUUID();
+        var newMeetingId = UUID.randomUUID();
+        var teamCard = teamCardsService.createTeamCard(TeamCard.builder()
+                .status(TeamCardStatus.OK)
+                .name("Passive team card")
+                .ntiMarkets(List.of(ntiMarket))
+                .username(BaseApplicationTest.USER)
+                .readinessLevel(ReadinessLevel.LEVEL_1)
+                .meetingRoomLink("meetingRoom@link.com")
+                .passive(true)
+                .averageGrade(BigDecimal.valueOf(0.5))
+                .build());
+        var gradedMeeting = new MeetingGrade();
+        gradedMeeting.setMeetingId(existingMeetingId);
+        gradedMeeting.setGrade(BigDecimal.ONE);
+        teamCard.addMeetingGrade(gradedMeeting);
+        teamCardsRepository.save(teamCard);
+
+        teamCardMeetingsService.increaseMeetingCount(teamCard.getId(), newMeetingId);
+
+        var updatedTeamCard = teamCardsService.getTeamCard(teamCard.getId());
+        Assertions.assertEquals(0, BigDecimal.valueOf(0.5)
+                .compareTo(updatedTeamCard.getAverageGrade()));
+    }
+
+    @Test
+    @WithMockUser(value = BaseApplicationTest.USER, roles = "TRACKER")
+    void updateTeamCardInfo_passiveTeam_keepsAverageGrade() {
+        // Arrange
+        var ntiMarket = ntiMarketRepository.findAll().getFirst();
+        var meetingId1 = UUID.randomUUID();
+        var meetingId2 = UUID.randomUUID();
+        var teamCard = teamCardsService.createTeamCard(TeamCard.builder()
+                .status(TeamCardStatus.OK)
+                .name("Passive team card")
+                .ntiMarkets(List.of(ntiMarket))
+                .username(BaseApplicationTest.USER)
+                .readinessLevel(ReadinessLevel.LEVEL_1)
+                .meetingRoomLink("meetingRoom@link.com")
+                .passive(true)
+                .averageGrade(BigDecimal.ONE)
+                .build());
+        var gradedMeeting = new MeetingGrade();
+        gradedMeeting.setMeetingId(meetingId1);
+        gradedMeeting.setGrade(BigDecimal.ONE);
+        teamCard.addMeetingGrade(gradedMeeting);
+        teamCard.addMeetingGrade(meetingId2);
+        teamCardsRepository.save(teamCard);
+
+        // Act
+        teamCardMeetingsService.updateTeamCardInfo(
+                teamCard.getId(),
+                meetingId2,
+                MeetingStatus.COMPLETED_AS_NOT_HAPPENED,
+                MeetingStatus.SCHEDULED,
+                null,
+                BigDecimal.ZERO,
+                "test link");
+
+        // Assert
+        var updatedTeamCard = teamCardsService.getTeamCard(teamCard.getId());
+        Assertions.assertEquals(0, BigDecimal.ONE.compareTo(updatedTeamCard.getAverageGrade()));
+        Assertions.assertEquals(1, updatedTeamCard.getMeetingsCompletedAsNotHappenedCount());
     }
 
     @Test

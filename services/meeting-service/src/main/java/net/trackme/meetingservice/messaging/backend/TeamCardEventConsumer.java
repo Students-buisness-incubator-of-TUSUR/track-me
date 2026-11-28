@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import net.trackme.meetingservice.dao.MeetingMetadataRepository;
+import net.trackme.meetingservice.services.MeetingService;
 import net.trackme.meetingservice.services.integration.sso.SsoApiClient;
 
 import org.springframework.cache.annotation.CacheEvict;
@@ -29,6 +30,11 @@ public class TeamCardEventConsumer {
      * Клиент для API SSO для получения информации о пользователях.
      */
     private final SsoApiClient ssoApiClient;
+
+    /**
+     * Сервис встреч для обработки жизненного цикла пассивной команды.
+     */
+    private final MeetingService meetingService;
 
     /**
      * Обрабатывает обновление карточки команды.
@@ -76,6 +82,14 @@ public class TeamCardEventConsumer {
                 trackerId,
                 fullName
         );
+
+        if (event.newPassive() != null) {
+            if (event.newPassive()) {
+                meetingService.closeScheduledMeetingsForPassiveTeam(event.teamCardId());
+            } else {
+                meetingService.deleteMeetingsClosedForPassiveTeam(event.teamCardId());
+            }
+        }
     }
 
     /**

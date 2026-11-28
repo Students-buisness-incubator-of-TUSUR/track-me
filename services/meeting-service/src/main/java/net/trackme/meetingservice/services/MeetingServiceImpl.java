@@ -1,6 +1,7 @@
 package net.trackme.meetingservice.services;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -154,6 +155,7 @@ public class MeetingServiceImpl implements MeetingService {
         meeting.setOrganizationName(teamData.getOrganizationName());
         meeting.setStreamIds(teamData.getStreams().stream().map(StreamDto::getId).collect(toSet()));
         meeting.setTrackerUsername(trackerUsername);
+        meeting.setTeamCardPassive(Boolean.TRUE.equals(teamData.getPassive()));
 
         String trackerEmail = null;
         // Denormalize (SSO)
@@ -232,6 +234,7 @@ public class MeetingServiceImpl implements MeetingService {
         String oldTasksNext = meeting.getTasksNextMeeting();
 
         meetingMapper.updateEntityFromDto(updateDto, meeting);
+        clearExpulsionMarkerIfStatusChanged(meeting);
 
         handleCompletedAsNotHappened(updateDto, meeting);
         handleTasksNextManualFlag(updateDto, oldTasksNext, meeting);
@@ -272,6 +275,58 @@ public class MeetingServiceImpl implements MeetingService {
         sendMeetingDeletedEvent(meetingId, teamCardId, meeting);
 
         log.debug("Meeting {} deleted successfully", meetingId);
+    }
+
+    @Override
+    @Transactional
+    public void closeScheduledMeetingsForPassiveTeam(UUID teamCardId) {
+        var meetings = meetingRepository.findAllByTeamCardIdAndStatus(
+                teamCardId, MeetingStatus.SCHEDULED);
+        if (meetings.isEmpty()) {
+            log.debug("No scheduled meetings to close for passive team {}", teamCardId);
+            return;
+        }
+
+        for (Meeting meeting : meetings) {
+            meeting.setStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
+            meeting.setTeamStatus(null);
+            meeting.setTeamStatusValue(BigDecimal.ZERO);
+            meeting.setClosedByExpulsion(true);
+        }
+        meetingRepository.saveAllAndFlush(meetings);
+
+        for (Meeting meeting : meetings) {
+            sendMeetingUpdatedEvent(meeting, MeetingStatus.SCHEDULED, null);
+        }
+
+        log.info("Closed {} scheduled meetings for passive team {}",
+                meetings.size(), teamCardId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteMeetingsClosedForPassiveTeam(UUID teamCardId) {
+        var meetings = meetingRepository.findAllByTeamCardIdAndClosedByExpulsionTrue(teamCardId);
+        if (meetings.isEmpty()) {
+            log.debug("No meetings closed during passive period for team {}", teamCardId);
+            return;
+        }
+
+        for (Meeting meeting : meetings) {
+            meetingRepository.delete(meeting);
+            deleteAclQuietly(meeting);
+        }
+        meetingRepository.flush();
+
+        renumberMeetingsAfterDeletion(teamCardId);
+        recalculateTasksChain(teamCardId);
+
+        for (Meeting meeting : meetings) {
+            sendMeetingDeletedEvent(meeting.getId(), teamCardId, meeting);
+        }
+
+        log.info("Deleted {} meetings closed during passive period for team {}",
+                meetings.size(), teamCardId);
     }
 
     @Override
@@ -338,6 +393,7 @@ public class MeetingServiceImpl implements MeetingService {
         }
 
         meetingMapper.updateEntityFromDtoForAdmin(updateDto, meeting);
+        clearExpulsionMarkerIfStatusChanged(meeting);
         handleTasksNextManualFlag(updateDto, oldTasksNext, meeting);
 
         saveAndRenumberIfDateChanged(meeting, dateChanged, teamCardId, meetingId);
@@ -377,6 +433,7 @@ public class MeetingServiceImpl implements MeetingService {
         var oldTeamStatus = meeting.getTeamStatus();
 
         meetingMapper.updateEntityFromDto(updateDto, meeting);
+        clearExpulsionMarkerIfStatusChanged(meeting);
         handleCompletedAsNotHappened(updateDto, meeting);
 
         Meeting savedMeeting = meetingRepository.save(meeting);
@@ -604,6 +661,26 @@ public class MeetingServiceImpl implements MeetingService {
         }
     }
 
+    /**
+     * Если администратор вручную изменил статус встречи, закрытой при отчислении,
+     * она больше не должна удаляться при восстановлении команды.
+     */
+    private void clearExpulsionMarkerIfStatusChanged(Meeting meeting) {
+        if (meeting.isClosedByExpulsion()
+                && meeting.getStatus() != MeetingStatus.COMPLETED_AS_NOT_HAPPENED) {
+            meeting.setClosedByExpulsion(false);
+        }
+    }
+
+    private void deleteAclQuietly(Meeting meeting) {
+        try {
+            aclService.deleteAcl(meeting);
+        } catch (Exception exception) {
+            log.debug("ACL для встречи {} не найден: {}",
+                    meeting.getId(), exception.getMessage());
+        }
+    }
+
     private void handleTasksNextManualFlag(MeetingUpdateDto updateDto, String oldTasksNext, Meeting meeting) {
         if (updateDto.tasksNextMeeting() != null) {
             String newValue = updateDto.tasksNextMeeting();
@@ -724,13 +801,26 @@ public class MeetingServiceImpl implements MeetingService {
      * @param oldStatus предыдущий статус
      */
     private void sendMeetingUpdatedEvent(Meeting meeting, MeetingStatus oldStatus) {
+        Double teamGrade = meeting.getTeamStatusValue() != null
+                ? meeting.getTeamStatusValue().doubleValue()
+                : 0;
+        sendMeetingUpdatedEvent(meeting, oldStatus, teamGrade);
+    }
+
+    /**
+     * Отправляет событие об обновлении встречи с явно заданной оценкой команды.
+     * {@code null} означает, что оценку не нужно пересчитывать на бэкенде.
+     */
+    private void sendMeetingUpdatedEvent(Meeting meeting, MeetingStatus oldStatus,
+                                         Double teamGrade) {
         var event = MeetingUpdatedEvent.builder()
                 .meetingId(meeting.getId())
                 .newStatus(meeting.getStatus())
                 .oldStatus(oldStatus)
                 .teamStatus(meeting.getTeamStatus())
                 .teamCardId(meeting.getTeamCardId())
-                .teamGrade(meeting.getTeamStatusValue() != null ? meeting.getTeamStatusValue().doubleValue() : 0)
+                .teamGrade(teamGrade)
+                .meetingLink(getMeetingLink(meeting))
                 .build();
 
         meetingEventsProducer.sendMeetingUpdatedEvent(event);

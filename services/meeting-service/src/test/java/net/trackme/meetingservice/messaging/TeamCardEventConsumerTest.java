@@ -6,6 +6,7 @@ import net.trackme.meetingservice.messaging.backend.TeamCardEventConsumer;
 import net.trackme.meetingservice.messaging.backend.TeamCardStreamAddedEvent;
 import net.trackme.meetingservice.messaging.backend.TeamCardStreamRemovedEvent;
 import net.trackme.meetingservice.messaging.backend.TeamCardUpdatedEvent;
+import net.trackme.meetingservice.services.MeetingService;
 import net.trackme.meetingservice.services.integration.sso.SsoApiClient;
 import net.trackme.meetingservice.services.integration.sso.dto.UserDto;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -30,6 +32,9 @@ class TeamCardEventConsumerTest {
 
     @Mock
     private SsoApiClient ssoApiClient;
+
+    @Mock
+    private MeetingService meetingService;
 
     @InjectMocks
     private TeamCardEventConsumer teamCardEventConsumer;
@@ -54,6 +59,7 @@ class TeamCardEventConsumerTest {
         teamCardEventConsumer.handleTeamCardUpdated(event);
 
         verify(metadataRepository).updatePassiveFlag(teamId, newPassive);
+        verify(meetingService).closeScheduledMeetingsForPassiveTeam(teamId);
 
         // Assert
         verify(metadataRepository).updateMetadata(
@@ -76,6 +82,7 @@ class TeamCardEventConsumerTest {
 
         // Assert
         verify(metadataRepository).updateMetadata(teamId, "Name", username, null, null);
+        verify(meetingService).deleteMeetingsClosedForPassiveTeam(teamId);
     }
 
     @Test
@@ -92,6 +99,7 @@ class TeamCardEventConsumerTest {
 
         // Assert
         verify(metadataRepository).updateMetadata(eq(teamId), anyString(), anyString(), any(), any());
+        verify(meetingService).closeScheduledMeetingsForPassiveTeam(teamId);
     }
 
     @Test
@@ -106,6 +114,19 @@ class TeamCardEventConsumerTest {
 
         // Assert
         verifyNoInteractions(ssoApiClient);
+        verify(metadataRepository).updateMetadata(teamId, "New Name", null, null, null);
+        verify(meetingService).deleteMeetingsClosedForPassiveTeam(teamId);
+    }
+
+    @Test
+    void handleTeamCardUpdated_passiveIsNull_doesNotTouchPassiveLifecycle() {
+        UUID teamId = UUID.randomUUID();
+        var event = new TeamCardUpdatedEvent(teamId, "New Name", null, null, null);
+
+        teamCardEventConsumer.handleTeamCardUpdated(event);
+
+        verifyNoInteractions(meetingService);
+        verify(metadataRepository, never()).updatePassiveFlag(any(), anyBoolean());
         verify(metadataRepository).updateMetadata(teamId, "New Name", null, null, null);
     }
 
