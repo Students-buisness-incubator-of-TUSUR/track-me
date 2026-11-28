@@ -97,6 +97,14 @@ public class Meeting {
     @Builder.Default
     private Boolean teamCardPassive = false;
 
+    /**
+     * Признак того, что встреча была автоматически закрыта как несостоявшаяся
+     * при отчислении команды. Такие встречи удаляются при восстановлении команды.
+     */
+    @Column(name = "closed_by_expulsion", nullable = false)
+    @Builder.Default
+    private boolean closedByExpulsion = false;
+
     @Builder.Default
     @ElementCollection
     @CollectionTable(name = "meeting_stream", joinColumns = @JoinColumn(name = "meeting_id"))

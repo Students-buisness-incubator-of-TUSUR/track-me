@@ -51,7 +51,9 @@ public class TeamCardMeetingsServiceImpl implements TeamCardMeetingsService {
                             teamCard.increaseMeetingCount();
                             teamCard.addMeetingGrade(meetingId);
                             teamCardsRepository.saveAndFlush(teamCard);
-                            calculateAverageGrade(teamCard);
+                            if (!Boolean.TRUE.equals(teamCard.getPassive())) {
+                                calculateAverageGrade(teamCard);
+                            }
                             log.info("Increased meeting count for team card {}. Current count: {}. Average grade: {}",
                                     teamCardId, teamCard.getMeetingsCount(), teamCard.getAverageGrade());
                         },
@@ -66,17 +68,26 @@ public class TeamCardMeetingsServiceImpl implements TeamCardMeetingsService {
                                 TeamCardStatus teamCardStatus,
                                 BigDecimal teamGrade,
                                 String meetingLink) {
-        // Обновляем grade в MeetingGrade
-        meetingGradeRepository.findByMeetingIdAndTeamCardId(meetingId, teamCardId)
-                .ifPresent(meetingGrade -> {
-                    if (teamGrade != null) {
-                        meetingGrade.setGrade(teamGrade);
-                        meetingGradeRepository.saveAndFlush(meetingGrade);
-                    }
-                });
+        var teamCardOptional = teamCardsRepository.findById(teamCardId);
+        boolean passive = teamCardOptional
+                .map(teamCard -> Boolean.TRUE.equals(teamCard.getPassive()))
+                .orElse(false);
 
-        teamCardsRepository.findById(teamCardId)
-                .ifPresentOrElse(
+        // Пока команда отчислена, её рейтинг зафиксирован: оценки встреч не меняем.
+        if (!passive) {
+            meetingGradeRepository.findByMeetingIdAndTeamCardId(meetingId, teamCardId)
+                    .ifPresent(meetingGrade -> {
+                        if (teamGrade != null) {
+                            meetingGrade.setGrade(teamGrade);
+                            meetingGradeRepository.saveAndFlush(meetingGrade);
+                        }
+                    });
+        } else {
+            log.debug("Team card {} is passive; skip grade update for meeting {}",
+                    teamCardId, meetingId);
+        }
+
+        teamCardOptional.ifPresentOrElse(
                         teamCard -> {
                             // ВАЖНО: Обновляем статус counters только если статус реально изменился
                             updateStatusCounters(teamCard, oldStatus, newStatus, meetingLink);
@@ -85,8 +96,8 @@ public class TeamCardMeetingsServiceImpl implements TeamCardMeetingsService {
                                 teamCard.setStatus(teamCardStatus);
                             }
 
-                            // Пересчитываем средний рейтинг ВСЕГДА, если grade изменился
-                            if (teamGrade != null) {
+                            // Для пассивной команды рейтинг не пересчитываем.
+                            if (teamGrade != null && !passive) {
                                 calculateAverageGrade(teamCard);
                             }
 
@@ -109,7 +120,8 @@ public class TeamCardMeetingsServiceImpl implements TeamCardMeetingsService {
                                     MeetingStatus newStatus, String meetingLink) {
         if (oldStatus == newStatus) {
             // Статус не изменился - ничего не делаем со счётчиками
-            if (newStatus == MeetingStatus.SCHEDULED) {
+            if (newStatus == MeetingStatus.SCHEDULED
+                    && !Boolean.TRUE.equals(teamCard.getPassive())) {
                 sendMeetingNotHappenedEvent(teamCard, meetingLink);
             }
             return;
@@ -171,8 +183,10 @@ public class TeamCardMeetingsServiceImpl implements TeamCardMeetingsService {
         // Уменьшаем счётчик соответствующего статуса
         decrementCounter(teamCard, status);
 
-        // Пересчитываем средний рейтинг
-        calculateAverageGrade(teamCard);
+        // Пока команда отчислена, рейтинг зафиксирован и не пересчитывается.
+        if (!Boolean.TRUE.equals(teamCard.getPassive())) {
+            calculateAverageGrade(teamCard);
+        }
 
         // Сохраняем изменения в TeamCard
         teamCardsRepository.saveAndFlush(teamCard);

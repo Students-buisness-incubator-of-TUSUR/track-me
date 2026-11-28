@@ -169,6 +169,27 @@ class MeetingReminderServiceTest {
     }
 
     @Test
+    void sendReminders_passiveTeamMeeting_skipped() {
+        Meeting meeting = Meeting.builder()
+                .id(UUID.randomUUID())
+                .teamName("Passive Team")
+                .trackerUsername("tracker")
+                .startDate(OffsetDateTime.now().plusDays(3))
+                .teamCardId(UUID.randomUUID())
+                .teamCardPassive(true)
+                .status(MeetingStatus.SCHEDULED)
+                .build();
+
+        when(meetingRepository.findAll(any(Specification.class)))
+                .thenReturn(List.of(meeting))
+                .thenReturn(List.of());
+
+        meetingReminderService.sendReminders();
+
+        verify(meetingEventsProducer, never()).sendMeetingReminderEvent(any());
+    }
+
+    @Test
     void sendReminders_meetingLinkContainsMeetingId() {
         UUID meetingId = UUID.randomUUID();
         UUID teamCardId = UUID.randomUUID();

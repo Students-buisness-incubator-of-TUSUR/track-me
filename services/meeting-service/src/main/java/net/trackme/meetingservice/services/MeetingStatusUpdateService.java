@@ -67,7 +67,8 @@ public class MeetingStatusUpdateService {
         do {
             Pageable pageable = PageRequest.of(page, BATCH_SIZE);
             expiredMeetings = meetingRepository
-                    .findByStatusAndStartDateBefore(MeetingStatus.SCHEDULED, now, pageable);
+                    .findByStatusAndStartDateBeforeAndTeamCardPassiveFalse(
+                            MeetingStatus.SCHEDULED, now, pageable);
             if (expiredMeetings.isEmpty()) {
                 break;
             }
@@ -95,7 +96,7 @@ public class MeetingStatusUpdateService {
         do {
             Pageable pageable = PageRequest.of(page, BATCH_SIZE);
             notHappenedMeetings = meetingRepository
-                    .findByStatusAndStartDateBefore(
+                    .findByStatusAndStartDateBeforeAndTeamCardPassiveFalse(
                             MeetingStatus.SCHEDULED, threeDaysAgo, pageable);
             if (notHappenedMeetings.isEmpty()) {
                 break;
