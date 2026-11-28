@@ -55,6 +55,11 @@ public class NotificationServiceImpl implements NotificationService {
                                                    String trackerFullName) {
         var emailTo = userRepository.findByUsername(teamCardUsername)
                 .orElseThrow();
+        if (!shouldSendTrackerEmail(emailTo)) {
+            log.debug("Tracker emails are disabled; skipping not-happened notification for {}",
+                    teamCardUsername);
+            return;
+        }
 
         String fullName = (trackerFullName != null && !trackerFullName.isBlank())
         ? getShortName(trackerFullName)
@@ -243,6 +248,10 @@ public class NotificationServiceImpl implements NotificationService {
                                  String meetingLink, OffsetDateTime meetingDate,
                                  String templateName, String subject,
                                  Map<String, Object> extraParams) {
+        if (!appProperties.getNotifications().isTrackerEmailsEnabled()) {
+            log.debug("Tracker emails are disabled; skipping meeting email to {}", recipient.email());
+            return;
+        }
         String formattedDate = formatToTomsk(meetingDate);
         Map<String, Object> vars = new java.util.HashMap<>();
         vars.put(FIELD_FULL_NAME, recipient.fullName());
@@ -264,6 +273,11 @@ public class NotificationServiceImpl implements NotificationService {
                                            Map<String, Object> extraParams) {
         userRepository.findByUsername(username).ifPresentOrElse(
                 user -> {
+                    if (!shouldSendTrackerEmail(user)) {
+                        log.debug("Tracker emails are disabled; skipping meeting email to username {}",
+                                username);
+                        return;
+                    }
                     if (user.getEmail() == null || user.getEmail().isBlank()) {
                         log.warn("User {} has no email, skipping meeting email", username);
                         return;
@@ -275,6 +289,15 @@ public class NotificationServiceImpl implements NotificationService {
                 },
                 () -> log.warn("User {} not found in SSO, skipping meeting email", username)
         );
+    }
+
+    private boolean shouldSendTrackerEmail(UserEntity user) {
+        if (appProperties.getNotifications().isTrackerEmailsEnabled()) {
+            return true;
+        }
+        var adminRoles = appProperties.getMail().getSummarySendRoles();
+        return adminRoles != null && user.getRoles().stream()
+                .anyMatch(role -> adminRoles.contains(role.getCode()));
     }
 
     private String getShortName(String fullName) {
