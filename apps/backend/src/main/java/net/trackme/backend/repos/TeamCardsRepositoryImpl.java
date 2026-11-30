@@ -6,6 +6,7 @@ import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.Selection;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import net.trackme.backend.domain.TeamCard;
@@ -34,10 +35,12 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
         var filters = spec == null ? TeamCardSpecification.hasStream()
                 : spec.and(TeamCardSpecification.hasStream());
         Predicate predicate = filters.toPredicate(root, query, cb);
-        var ordering = TeamCardOrdering.byStreamEndDate(root, query, cb);
+        var ordering = pageable.getSort().getOrderFor(TeamCardOrdering.TEAM_ACTIVITY_SORT_PROPERTY) != null
+                ? TeamCardOrdering.byTeamDetails(root, cb)
+                : TeamCardOrdering.byStreamEndDate(root, query, cb);
         List<Selection<?>> selections = new ArrayList<>();
         selections.add(root.alias("teamCard"));
-        selections.addAll(ordering.keys());
+        selections.addAll(ordering.orders().stream().map(Order::getExpression).toList());
         query.multiselect(selections).distinct(true)
                 .where(predicate, ordering.selectedStream()).orderBy(ordering.orders());
 
