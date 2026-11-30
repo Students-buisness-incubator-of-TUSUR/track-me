@@ -11,7 +11,9 @@ import org.mockito.Captor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.Message;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,6 +22,10 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class MeetingSummaryServiceTest extends AbstractIntegrationTest {
 
@@ -29,11 +35,23 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
     @Autowired
     private MeetingSummaryService meetingSummaryService;
 
+    @Autowired
+    private MockMvc mockMvc;
+
     @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;
 
     @Captor
     private ArgumentCaptor<Message<?>> messageCaptor;
+
+    @Test
+    void currentReportForOrganizationWithoutMissedMeetingsReturnsEmptyList() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/reports/missed-meetings")
+                        .with(jwt().jwt(token -> token.claim("organization_id", UUID.randomUUID().toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+    }
 
     @Test
     void reportAboutNotHappenedMeetings_success() {

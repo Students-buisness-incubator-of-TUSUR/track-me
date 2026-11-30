@@ -76,6 +76,8 @@ app:
     registration-recipient: ${MAIL_REGISTRATION_RECIPIENT:startup-poligon@tusur.ru}
     registration-recipient-name: ${MAIL_REGISTRATION_RECIPIENT_NAME:}
     summarySendRoles: ${MAIL_SUMMARY_SEND_ROLES:ADMIN,SUPER_ADMIN}
+  notifications:
+    tracker-emails-enabled: ${TRACKER_EMAILS_ENABLED:true}
   services:
     backend:
       url: ${BACKEND_SERVICE_URL:http://trackme-backend:8080}
@@ -95,6 +97,8 @@ app:
   services:
     backend:
       url: ${BACKEND_SERVICE_URL:http://trackme-backend:8080}
+  notifications:
+    tracker-emails-enabled: ${TRACKER_EMAILS_ENABLED:false}
 
 management:
   health:
@@ -109,3 +113,6 @@ spring:
 logging:
   level:
     org.springframework.security: info
+app:
+  notifications:
+    tracker-emails-enabled: ${TRACKER_EMAILS_ENABLED:true}

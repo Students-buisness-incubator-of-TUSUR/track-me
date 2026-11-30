@@ -41,4 +41,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/add-report-indexes.yaml
   - include:
+      file: db/changelog/organization-add-columns.yaml
+  - include:
       file: db/changelog/weekly-team-report.yaml

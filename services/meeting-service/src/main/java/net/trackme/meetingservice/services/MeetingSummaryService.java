@@ -9,6 +9,7 @@ import net.trackme.meetingservice.entities.MeetingSpecification;
 import net.trackme.meetingservice.entities.MeetingStatus;
 import net.trackme.meetingservice.messaging.own.MeetingSummaryEvent;
 import net.trackme.meetingservice.messaging.own.MeetingEventsProducer;
+import net.trackme.meetingservice.services.organization.OrganizationContext;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -70,7 +71,9 @@ public class MeetingSummaryService {
         var monday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         var start = monday.atTime(LocalTime.of(9, 0)).atZone(REPORT_ZONE).toOffsetDateTime();
         var week = MeetingSpecification.startDateAfter(start).and(MeetingSpecification.startDateBefore(now));
-        return findMissedMeetings(week, now);
+        var organization = OrganizationContext.getOrganizationId().filter(id -> !OrganizationContext.isOverlord());
+        var period = organization.map(id -> week.and(MeetingSpecification.organizationEquals(id))).orElse(week);
+        return findMissedMeetings(period, now);
     }
 
     private List<MeetingSummaryEvent> findMissedMeetings(Specification<Meeting> period, OffsetDateTime now) {

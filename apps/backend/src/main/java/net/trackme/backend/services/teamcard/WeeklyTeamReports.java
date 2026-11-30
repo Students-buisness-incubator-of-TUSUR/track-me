@@ -8,12 +8,15 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.backend.domain.WeeklyTeamReport;
 import net.trackme.backend.messaging.TeamCardLowGradeSummaryEvent;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
 import net.trackme.backend.repos.WeeklyTeamReportRepository;
+import net.trackme.backend.services.organization.OrganizationContext;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
@@ -28,23 +31,64 @@ public class WeeklyTeamReports {
     private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Tomsk");
     private final WeeklyTeamReportRepository reports;
     private final PlatformTransactionManager transactions;
+    private final OrganizationContext organizationContext;
 
     public enum Kind {
         LOW_GRADE, MISSED_MEETINGS
     }
 
     public Optional<String> previous(Kind kind) {
-        return reports.findById(key(kind, previousMonday(Instant.now()))).map(WeeklyTeamReport::getCsv);
+        var key = key(kind, previousMonday(Instant.now()));
+        var organization = organizationId();
+        if (organization.isEmpty()) {
+            return reports.findById(key).map(WeeklyTeamReport::getCsv);
+        }
+        return reports.findById(key + ":" + organization.get()).map(WeeklyTeamReport::getCsv)
+                .or(() -> reports.existsById(key) ? Optional.of("") : Optional.empty());
     }
 
-    public void archive(Kind kind, Instant runAt, String csv) {
+    public String currentLowGradeCsv(List<TeamCardLowGradeSummaryEvent> rows) {
+        return lowGradeCsv(visibleRows(rows, TeamCardLowGradeSummaryEvent::organizationId));
+    }
+
+    public String currentMissedMeetingsCsv(List<TeamCardSummaryEvent> rows) {
+        return missedMeetingsCsv(visibleRows(rows, TeamCardSummaryEvent::organizationId));
+    }
+
+    private <T> List<T> visibleRows(List<T> rows, Function<T, String> rowOrganization) {
+        return organizationId()
+                .map(id -> rows.stream().filter(row -> id.equals(rowOrganization.apply(row))).toList())
+                .orElse(rows);
+    }
+
+    private Optional<String> organizationId() {
+        return organizationContext.getOrganizationId()
+                .filter(id -> !organizationContext.isOverlord()).map(java.util.UUID::toString);
+    }
+
+    public void archiveLowGrade(Instant runAt, List<TeamCardLowGradeSummaryEvent> rows) {
+        archive(Kind.LOW_GRADE, runAt, rows, TeamCardLowGradeSummaryEvent::organizationId,
+                WeeklyTeamReports::lowGradeCsv);
+    }
+
+    public void archiveMissedMeetings(Instant runAt, List<TeamCardSummaryEvent> rows) {
+        archive(Kind.MISSED_MEETINGS, runAt, rows, TeamCardSummaryEvent::organizationId,
+                WeeklyTeamReports::missedMeetingsCsv);
+    }
+
+    private <T> void archive(Kind kind, Instant runAt, List<T> rows,
+                             Function<T, String> rowOrganization, Function<List<T>, String> toCsv) {
         var key = key(kind, previousMonday(runAt));
         var transaction = new TransactionTemplate(transactions);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
             transaction.executeWithoutResult(status -> {
                 if (!reports.existsById(key)) {
-                    reports.save(new WeeklyTeamReport(key, csv));
+                    reports.save(new WeeklyTeamReport(key, toCsv.apply(rows)));
+                    var byOrganization = rows.stream().filter(row -> rowOrganization.apply(row) != null)
+                            .collect(Collectors.groupingBy(rowOrganization));
+                    byOrganization.forEach((id, group) ->
+                            reports.save(new WeeklyTeamReport(key + ":" + id, toCsv.apply(group))));
                 }
             });
         } catch (DataAccessException | TransactionException exception) {

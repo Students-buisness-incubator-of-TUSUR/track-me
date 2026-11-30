@@ -55,14 +55,14 @@ public class WeeklyTeamReportController {
     @GetMapping("/low-grade")
     public ResponseEntity<byte[]> lowGrade(@RequestParam(defaultValue = "CURRENT") Period period) {
         return download(period, Kind.LOW_GRADE, "low-grade", () ->
-                WeeklyTeamReports.lowGradeCsv(summaries.buildLowGradeSummary()));
+                reports.currentLowGradeCsv(summaries.buildLowGradeSummary()));
     }
 
     @GetMapping("/missed-meetings")
     public ResponseEntity<byte[]> missedMeetings(@RequestParam(defaultValue = "CURRENT") Period period,
             @AuthenticationPrincipal Jwt jwt) {
         return download(period, Kind.MISSED_MEETINGS, "missed-meetings", () ->
-                WeeklyTeamReports.missedMeetingsCsv(summaries.buildMissedMeetingSummary(fetchMissedMeetings(jwt))));
+                reports.currentMissedMeetingsCsv(summaries.buildMissedMeetingSummary(fetchMissedMeetings(jwt))));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
