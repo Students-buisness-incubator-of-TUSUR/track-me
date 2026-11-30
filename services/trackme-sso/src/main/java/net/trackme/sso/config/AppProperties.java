@@ -29,7 +29,19 @@ public class AppProperties {
   private MailProperties mail = new MailProperties();
 
   @NestedConfigurationProperty
+  private NotificationsProperties notifications = new NotificationsProperties();
+
+  @NestedConfigurationProperty
   private ServicesProperties services = new ServicesProperties();
+
+  @Data
+  public static class NotificationsProperties {
+    /**
+     * Отправлять ли письма, адресованные трекерам (напоминания, пропущенные встречи).
+     * На dev по умолчанию выключено, на prod — включено.
+     */
+    private boolean trackerEmailsEnabled = true;
+  }
 
   @Data
   public static class SwaggerProperties {
@@ -76,8 +88,15 @@ public class AppProperties {
   public static class ServicesProperties {
     private BackendProperties backend = new BackendProperties();
 
+    private MeetingProperties meeting = new MeetingProperties();
+
     @Data
     public static class BackendProperties {
+      private String url;
+    }
+
+    @Data
+    public static class MeetingProperties {
       private String url;
     }
   }
