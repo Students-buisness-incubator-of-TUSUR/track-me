@@ -75,9 +75,30 @@ tasks.compileJava {
     options.errorprone.error("NonApiType")
 }
 
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'Node.js'
+                url = uri('https://nodejs.org/dist/')
+                patternLayout {
+                    artifact 'v[revision]/[artifact](-v[revision]-[classifier]).[ext]'
+                }
+                metadataSources {
+                    artifact()
+                }
+            }
+        }
+        filter {
+            includeModule 'org.nodejs', 'node'
+        }
+    }
+}
+
 node {
     version = '23.10.0'
     npmVersion = '10.9.2'
+    distBaseUrl = null
     download = !project.hasProperty('prod')
     nodeProjectDir = file("${projectDir}/frontend")
 }
