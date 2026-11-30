@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.util.HtmlUtils;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -105,19 +107,20 @@ public class NotificationServiceImpl implements NotificationService {
             String streamName = entry.getKey();
             List<Map<String, String>> streamEvents = entry.getValue();
 
-            int meetingNumber = 1; // Нумерация встреч начинается с 1 для каждого потока
+            int rowNumber = 1;
 
             for (var event : streamEvents) {
                 String trackerInfo = getShortName(event.getOrDefault(FIELD_TRACKER_FULL_NAME, NOT_ASSIGNED));
+                String meetingNumber = event.get(FIELD_MEETING_NUMBER);
 
-                var info = String.format("%d. Поток: %s - Команда: %s - Трекер: %s - Встреча: %d<br>Ссылка на встречу: %s",
-                        meetingNumber,
+                var info = String.format("%d. Поток: %s - Команда: %s - Трекер: %s - Встреча: %s<br>Ссылка на встречу: %s",
+                        rowNumber,
                         streamName,
                         event.get(FIELD_TEAM_CARD_NAME),
                         trackerInfo,
-                        meetingNumber,
+                        StringUtils.hasText(meetingNumber) ? HtmlUtils.htmlEscape(meetingNumber) : "не указан",
                         event.get(FIELD_MEETING_LINK));
-                meetingNumber++;
+                rowNumber++;
                 infos.add(info);
             }
         }
