@@ -6,7 +6,11 @@ import net.trackme.backend.domain.NTIMarket;
 import net.trackme.backend.domain.ReadinessLevel;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
+import net.trackme.backend.domain.spec.TeamCardOrdering;
+import net.trackme.backend.domain.spec.TeamCardSpecification;
 import net.trackme.backend.repos.TeamCardsRepositoryImpl;
+import net.trackme.commons.filters.Filter;
+import net.trackme.commons.filters.OperationType;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.AfterAll;
@@ -17,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -200,7 +205,7 @@ public class TeamCardStreamOrderingTest {
     }
 
     @Test
-    void passiveAndEnabledDoNotOverrideRatingAndNullGradeActsAsZero() {
+    void expelledTeamsComeLastAndNullGradeActsAsZero() {
         var stream = stream("Поток", "2026-12-30");
         var passive = team("Отчисленная", "0.99", stream);
         passive.setPassive(true);
@@ -210,7 +215,74 @@ public class TeamCardStreamOrderingTest {
         team("Без рейтинга", null, stream);
         entityManager.flush();
 
-        assertThat(allNames()).containsExactly("Отчисленная", "Активная", "Без рейтинга", "Нулевая");
+        assertThat(allNames()).containsExactly("Активная", "Без рейтинга", "Нулевая", "Отчисленная");
+    }
+
+    @Test
+    void expelledTeamsFollowAllOtherTeamsAcrossPages() {
+        var recent = stream("Новый", "2026-12-30");
+        var earlier = stream("Старый", "2026-06-30");
+        team("Старая отчисленная", "1.00", earlier).setPassive(true);
+        team("Alpha", "0.95", recent).setPassive(true);
+        team("Вега", "0.95", recent).setPassive(true);
+        team("Берёза", "0.95", recent).setPassive(true);
+        team("Зенит", "0.85", recent).setPassive(true);
+        team("Старая отчисленная с низким рейтингом", "0.70", earlier).setPassive(true);
+
+        List<String> recentNames = new ArrayList<>();
+        List<String> earlierNames = new ArrayList<>();
+        for (int index = 1; index <= 27; index++) {
+            var recentName = "Новая команда %02d".formatted(index);
+            var earlierName = "Старая команда %02d".formatted(index);
+            recentNames.add(recentName);
+            earlierNames.add(earlierName);
+            team(earlierName, "0.90", earlier);
+            team(recentName, "0.50", recent);
+        }
+        entityManager.flush();
+        entityManager.clear();
+
+        List<String> expected = new ArrayList<>(recentNames);
+        expected.addAll(earlierNames);
+        expected.addAll(List.of("Берёза", "Вега", "Alpha", "Зенит", "Старая отчисленная",
+                "Старая отчисленная с низким рейтингом"));
+        int pageSize = 18;
+        for (int pageNumber = 0; pageNumber < 4; pageNumber++) {
+            var page = repository.findAllByStreamOrder(null, PageRequest.of(pageNumber, pageSize));
+            assertThat(page.getTotalElements()).isEqualTo(60);
+            assertThat(page.getTotalPages()).isEqualTo(4);
+            assertThat(page.stream().map(TeamCard::getName))
+                    .containsExactlyElementsOf(expected.subList(pageNumber * pageSize,
+                            Math.min((pageNumber + 1) * pageSize, expected.size())));
+            entityManager.clear();
+        }
+    }
+
+    @Test
+    void selectedStreamOrdersAllItsTeamsBeforePagination() {
+        var selected = stream("Выбранный", "2026-06-30");
+        var other = stream("Другой", "2026-12-30");
+        team("Вне выбранного потока", "1.00", other);
+        team("Зенит", "0.75", selected, other);
+        team("Alpha", "0.90", selected);
+        team("Вега", "0.90", selected);
+        team("Берёза", "0.90", selected);
+        team("Первая отчисленная", "0.99", selected).setPassive(true);
+        team("Вторая отчисленная", "0.95", selected, other).setPassive(true);
+        entityManager.flush();
+        entityManager.clear();
+
+        var filter = TeamCardSpecification.withFilters(List.of(Filter.builder()
+                .fieldName("streams.name").type(OperationType.EQUALS).singleValue(selected.getName()).build()));
+        var sort = Sort.by(TeamCardOrdering.TEAM_ACTIVITY_SORT_PROPERTY);
+        var expectedPages = List.of(List.of("Берёза", "Вега"), List.of("Alpha", "Зенит"),
+                List.of("Первая отчисленная", "Вторая отчисленная"));
+        for (int pageNumber = 0; pageNumber < expectedPages.size(); pageNumber++) {
+            var page = repository.findAllByStreamOrder(filter, PageRequest.of(pageNumber, 2, sort));
+            assertThat(page.getTotalElements()).isEqualTo(6);
+            assertThat(page.stream().map(TeamCard::getName))
+                    .containsExactlyElementsOf(expectedPages.get(pageNumber));
+        }
     }
 
     private List<String> allNames() {

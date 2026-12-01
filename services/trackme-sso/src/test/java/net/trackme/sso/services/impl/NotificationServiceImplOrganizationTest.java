@@ -9,6 +9,7 @@ import net.trackme.sso.services.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -96,6 +98,31 @@ class NotificationServiceImplOrganizationTest {
     }
 
     @Test
+    void sendTeamCardSummary_keepsMeetingNumbersAfterSortingTeams() {
+        when(userRepository.findAll()).thenReturn(List.of(firstAdmin));
+        var organizationId = firstOrganization.getId().toString();
+        notificationService().sendTeamCardSummary(List.of(
+                summaryEvent(organizationId, "Бета", "08", "http://example.com/beta/8"),
+                summaryEvent(organizationId, "Альфа", "12", "http://example.com/alpha/12"),
+                summaryEvent(organizationId, "Альфа", "08", "http://example.com/alpha/8"),
+                summaryEvent(organizationId, "Гамма", null, "http://example.com/gamma/unknown")));
+
+        ArgumentCaptor<Map<String, Object>> parameters = ArgumentCaptor.captor();
+        verify(emailService).sendMail(
+                eq(FIRST_EMAIL), eq(FROM), anyString(), eq(SUMMARY_TEMPLATE), parameters.capture());
+        assertEquals(String.join("<br><br>",
+                "1. Поток: Stream - Команда: Альфа - Трекер: Иванов Иван - Встреча: 12"
+                        + "<br>Ссылка на встречу: http://example.com/alpha/12",
+                "2. Поток: Stream - Команда: Альфа - Трекер: Иванов Иван - Встреча: 08"
+                        + "<br>Ссылка на встречу: http://example.com/alpha/8",
+                "3. Поток: Stream - Команда: Бета - Трекер: Иванов Иван - Встреча: 08"
+                        + "<br>Ссылка на встречу: http://example.com/beta/8",
+                "4. Поток: Stream - Команда: Гамма - Трекер: Иванов Иван - Встреча: не указан"
+                        + "<br>Ссылка на встречу: http://example.com/gamma/unknown"),
+                parameters.getValue().get("summary"));
+    }
+
+    @Test
     void sendTeamCardLowGradeSummary_sendsOnlyToOrganizationRecipients() {
         when(userRepository.findAll()).thenReturn(List.of(firstAdmin, secondAdmin));
         var event = lowGradeEvent(secondOrganization.getId().toString());
@@ -148,12 +175,17 @@ class NotificationServiceImplOrganizationTest {
     }
 
     private Map<String, String> summaryEvent(String organizationId) {
+        return summaryEvent(organizationId, "Team", "1", "http://example.com/meeting/1");
+    }
+
+    private Map<String, String> summaryEvent(String organizationId, String teamName,
+                                             String meetingNumber, String meetingLink) {
         var event = new LinkedHashMap<String, String>();
         event.put("streamName", "Stream");
-        event.put("teamCardName", "Team");
+        event.put("teamCardName", teamName);
         event.put("trackerFullName", "Иванов Иван");
-        event.put("meetingNumber", "1");
-        event.put("meetingLink", "http://example.com/meeting/1");
+        event.put("meetingNumber", meetingNumber);
+        event.put("meetingLink", meetingLink);
         if (organizationId != null) {
             event.put("organizationId", organizationId);
         }
