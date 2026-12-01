@@ -13,7 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.Message;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -72,7 +71,7 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
         teamCardSummaryEvents.add(meetingSummaryEvent);
 
         // Act
-        teamCardSummaryService.sendTeamCardsSummary(Instant.now(), teamCardSummaryEvents);
+        teamCardSummaryService.sendTeamCardsSummary(teamCardSummaryEvents);
 
         // Assert
         verify(kafkaTemplate).send(any(Message.class));
@@ -89,7 +88,7 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
 
     @Test
     void sendTeamCardsSummary_emptyList_shouldNotSend() {
-        teamCardSummaryService.sendTeamCardsSummary(Instant.now(), List.of());
+        teamCardSummaryService.sendTeamCardsSummary(List.of());
         // Проверяем, что kafka-продюсер не вызывался
         verify(kafkaTemplate, never()).send(any(Message.class));
     }
@@ -102,7 +101,7 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
         event.put("meetingLink", "http://test.com");
         
         // Не падает — просто логирует предупреждение
-        teamCardSummaryService.sendTeamCardsSummary(Instant.now(), List.of(event));
+        teamCardSummaryService.sendTeamCardsSummary(List.of(event));
         
         // Проверяем, что kafka-продюсер не вызывался (нет валидной карточки)
         verify(kafkaTemplate, never()).send(any(Message.class));

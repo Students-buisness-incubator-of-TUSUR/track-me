@@ -9,7 +9,6 @@ import net.trackme.meetingservice.entities.MeetingSpecification;
 import net.trackme.meetingservice.entities.MeetingStatus;
 import net.trackme.meetingservice.messaging.own.MeetingSummaryEvent;
 import net.trackme.meetingservice.messaging.own.MeetingEventsProducer;
-import net.trackme.meetingservice.services.organization.OrganizationContext;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -17,10 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.OffsetDateTime;
-import java.time.DayOfWeek;
-import java.time.LocalTime;
-import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,7 +27,6 @@ public class MeetingSummaryService {
      * Период выборки несостоявщихся встреч.
      */
     private static final int MEETING_SUMMARY_PERIOD = 7;
-    private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Tomsk");
 
     /**
      * Репозиторий встреч.
@@ -57,34 +51,28 @@ public class MeetingSummaryService {
     public void reportAboutNotHappenedMeetings() {
         log.info("Scheduled not happened meetings summary started");
 
-        var now = OffsetDateTime.now(REPORT_ZONE);
+        var now = OffsetDateTime.now();
         var dateAfter = now.minusDays(MEETING_SUMMARY_PERIOD);
 
-        meetingEventsProducer.sendMeetingSummaryEvents(findMissedMeetings(
-                MeetingSpecification.startDateAfter(dateAfter), now));
+        sendNotHappenedMeetingSummary(dateAfter, now);
         log.info("Scheduled not happened meetings summary completed");
     }
 
-    @Transactional(readOnly = true)
-    public List<MeetingSummaryEvent> currentMissedMeetings() {
-        var now = OffsetDateTime.now(REPORT_ZONE);
-        var monday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        var start = monday.atTime(LocalTime.of(9, 0)).atZone(REPORT_ZONE).toOffsetDateTime();
-        var week = MeetingSpecification.startDateAfter(start).and(MeetingSpecification.startDateBefore(now));
-        var organization = OrganizationContext.getOrganizationId().filter(id -> !OrganizationContext.isOverlord());
-        var period = organization.map(id -> week.and(MeetingSpecification.organizationEquals(id))).orElse(week);
-        return findMissedMeetings(period, now);
-    }
-
-    private List<MeetingSummaryEvent> findMissedMeetings(Specification<Meeting> period, OffsetDateTime now) {
+    private void sendNotHappenedMeetingSummary(OffsetDateTime dateAfter, OffsetDateTime now) {
+        Specification<Meeting> isAfterDate = MeetingSpecification.startDateAfter(dateAfter);
         Specification<Meeting> isCancelled = MeetingSpecification.withStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
         Specification<Meeting> isScheduled = MeetingSpecification.withStatus(MeetingStatus.SCHEDULED);
         Specification<Meeting> isOverdue = MeetingSpecification.startDateBefore(now);
 
         Specification<Meeting> statusCondition = isCancelled.or(isScheduled.and(isOverdue));
-        Specification<Meeting> spec = period.and(statusCondition);
+        Specification<Meeting> spec = isAfterDate.and(statusCondition);
 
         List<Meeting> meetings = meetingRepository.findAll(spec);
+        if (meetings.isEmpty()) {
+            log.debug("No missed meetings to report for the last 7 days");
+            return;
+        }
+
         List<MeetingSummaryEvent> meetingSummaryEvents = new ArrayList<>();
         for (Meeting meeting : meetings) {
             if (Boolean.TRUE.equals(meeting.getTeamCardPassive())) {
@@ -104,7 +92,7 @@ public class MeetingSummaryService {
             meetingSummaryEvents.add(meetingSummaryEvent);
         }
 
-        return meetingSummaryEvents;
+        meetingEventsProducer.sendMeetingSummaryEvents(meetingSummaryEvents);
     }
 
     private String getMeetingLink(Meeting meeting) {
