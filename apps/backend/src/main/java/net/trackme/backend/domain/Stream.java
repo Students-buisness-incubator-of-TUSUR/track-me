@@ -2,7 +2,9 @@ package net.trackme.backend.domain;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.util.HashSet;
@@ -38,6 +40,10 @@ public class Stream {
 
     @Column(name = "track_start_date")
     private LocalDate trackStartDate;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "tracking_stages", columnDefinition = "jsonb")
+    private List<TrackingStage> trackingStages;
 
     private String description;
 

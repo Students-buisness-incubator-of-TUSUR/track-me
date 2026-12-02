@@ -44,3 +44,5 @@ databaseChangeLog:
       file: db/changelog/organization-add-columns.yaml
   - include:
       file: db/changelog/weekly-team-report.yaml
+  - include:
+      file: db/changelog/stream-tracking-stages.yaml

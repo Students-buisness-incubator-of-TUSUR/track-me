@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import net.trackme.backend.BaseApplicationTest;
 import net.trackme.backend.domain.NTIMarket;
 import net.trackme.backend.domain.Stream;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.repos.NtiMarketRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -69,6 +71,34 @@ class StreamAdminRestControllerImplTest extends BaseApplicationTest {
                 .andExpect(jsonPath("$.endDate", is(endDate.toString())))
                 .andExpect(jsonPath("$.description", is("Test description")))
                 .andExpect(jsonPath("$.trackStartDate", is(trackStartDate.toString())));
+    }
+
+    @Test
+    void createsStreamWithStagesAndReadsThemBackInDateOrder() throws Exception {
+        var start = LocalDate.now().plusMonths(1);
+        var first = new TrackingStage(start, start.plusWeeks(4).minusDays(1));
+        var second = new TrackingStage(start.plusMonths(2), start.plusMonths(3));
+        var body = Map.of(
+                "name", "Stream with stages",
+                "startDate", start,
+                "endDate", second.endDate(),
+                "meetingsCount", 8,
+                "ntiMarketIds", List.of(ntiMarketRepository.findAll().getFirst().getId()),
+                "trackingStages", List.of(second, first)
+        );
+
+        var response = mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        var streamId = objectMapper.readTree(response.getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/v1/admin/stream/{id}", streamId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingStages[0].startDate").value(first.startDate().toString()))
+                .andExpect(jsonPath("$.trackingStages[1].endDate").value(second.endDate().toString()));
     }
 
     @Test
