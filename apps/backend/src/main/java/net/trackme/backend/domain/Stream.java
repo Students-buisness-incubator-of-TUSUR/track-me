@@ -42,7 +42,7 @@ public class Stream {
     private LocalDate trackStartDate;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "tracking_stages", columnDefinition = "jsonb")
+    @Column(name = "tracking_stages")
     private List<TrackingStage> trackingStages;
 
     private String description;
