@@ -128,12 +128,18 @@ public class TeamCard {
         // Активная команда — динамический расчёт от trackStartDate
         return streams.stream()
                 .findFirst()
-                .map(this::calculateMeetingsPlan)
+                .map(stream -> calculateMeetingsPlan(stream, LocalDate.now()))
                 .orElse(0);
     }
 
-    private Integer calculateMeetingsPlan(Stream stream) {
-        var now = LocalDate.now();
+    static int calculateMeetingsPlan(Stream stream, LocalDate now) {
+        var stages = stream.getTrackingStages();
+        if (stages != null) {
+            var schedule = stages.isEmpty()
+                    ? List.of(new TrackingStage(stream.getStartDate(), stream.getEndDate()))
+                    : stages;
+            return calculateStagePlan(schedule, Objects.requireNonNullElse(stream.getMeetingsCount(), 0), now);
+        }
         var start = stream.getTrackStartDate();
 
         if (start == null || now.isBefore(start)) {
@@ -153,6 +159,24 @@ public class TeamCard {
 
         var maxMeetings = Objects.requireNonNullElse(stream.getMeetingsCount(), Integer.MAX_VALUE);
         return Math.min(weekNumber, maxMeetings);
+    }
+
+    private static int calculateStagePlan(List<TrackingStage> stages, int meetings, LocalDate now) {
+        int baseQuota = meetings / stages.size();
+        int remainder = meetings % stages.size();
+        int planned = 0;
+        for (int index = 0; index < stages.size(); index++) {
+            var stage = stages.get(index);
+            if (now.isBefore(stage.startDate())) {
+                break;
+            }
+            int quota = baseQuota + (index < remainder ? 1 : 0);
+            long duration = ChronoUnit.DAYS.between(stage.startDate(), stage.endDate()) + 1;
+            var through = now.isBefore(stage.endDate()) ? now : stage.endDate();
+            long elapsed = ChronoUnit.DAYS.between(stage.startDate(), through) + 1;
+            planned += (int) Math.ceilDiv(elapsed * quota, duration);
+        }
+        return planned;
     }
 
     public void addStream(Stream stream) {
