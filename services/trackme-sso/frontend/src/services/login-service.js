@@ -25,6 +25,12 @@ export class LoginAPI {
         });
     }
 
+    availableOrganizations() {
+        return axios.get(`${this.basePath}/api/v1/organizations/available`, {
+            withCredentials: true
+        });
+    }
+
     recoveryPassword(email) {
         return axios.post(`${(this.basePath)}/api/v1/registration/recovery-password`, 
             { email },
