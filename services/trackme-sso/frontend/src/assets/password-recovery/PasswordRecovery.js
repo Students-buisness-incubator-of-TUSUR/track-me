@@ -1,6 +1,6 @@
 import { useState } from "react";
 import LoginAPI from "../../services/login-service";
-import "./PasswordRecovery.css";
+import AuthLayout from "../AuthLayout";
 
 
 const errorMessages = {
@@ -9,13 +9,10 @@ const errorMessages = {
 
 
 const PasswordRecovery = () => {
+    const basePath = process.env.REACT_APP_BASE_PATH || "";
     const [email, setEmail] = useState("");
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(false);
-
-    const handleBack = () => {
-        window.history.back();
-    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -37,46 +34,47 @@ const PasswordRecovery = () => {
     };
 
     return (
-        <div className="recovery-container">
-            <div className="recovery-box">
-                <h1 className="recovery-title">Восстановление пароля</h1>
+        <AuthLayout>
+                <h1 className="auth-title">Восстановление пароля</h1>
+                <p className="auth-lead">Укажите почту, с которой регистрировались. Пришлём ссылку, чтобы задать новый пароль.</p>
 
                 {status?.type === "success" ? (
-                    <p className="recovery-success">
+                    <p className="auth-message auth-message--success" role="status">
                         Письмо с инструкциями отправлено на {email}
                     </p>
                 )  : (
-                    <form className="recovery-form" onSubmit={handleSubmit}>
-                        <input
+                    <form className="auth-form" onSubmit={handleSubmit}>
+                        <div className="auth-field">
+                        <label htmlFor="recovery-email">Почта</label>
+                        <input id="recovery-email"
                             type="email"
-                            className="register-input"
-                            placeholder="Email"
+                            className="auth-input"
+                            placeholder="name@example.com"
                             required
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             disabled={loading}
                         />
+                        </div>
 
                 {status?.type === "error" && (
-                    <p className="recovery-error">
+                    <p className="auth-message auth-message--error" role="alert">
                         {status.message}
                     </p>
                 )}
                         <button
                             type="submit"
-                            className="recovery-button"
+                            className="auth-button"
                             disabled={loading}
                         >
-                            {loading ? "Отправка..." : "Восстановить"}
+                            {loading ? "Отправка..." : "Отправить ссылку"}
                         </button>
                     </form>
                 )}
 
-                <button onClick={handleBack} className="recovery-button back-button">
-                    Назад
-                </button>
-            </div>
-        </div>
+                <p className="auth-hint auth-back">Регистрировались через Яндекс? Пароль не нужен — войдите через Яндекс на странице входа.</p>
+                <p className="auth-bottom"><a className="auth-link" href={`${basePath}/client/login`}>Вернуться ко входу</a></p>
+        </AuthLayout>
     );
 };
 

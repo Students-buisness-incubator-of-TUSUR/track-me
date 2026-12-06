@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 import axios from "../../csrf-axios-interceptor";
-import "./ConfirmRegistration.css";
+import AuthLayout from "../AuthLayout";
 
 const ConfirmRegistration = () => {
     const [searchParams] = useSearchParams();
@@ -35,17 +35,15 @@ const ConfirmRegistration = () => {
     };
 
     return (
-        <div className="confirm-container">
-            <div className="confirm-box">
-                <h1 className="confirm-title">Подтверждение регистрации</h1>
-                <div className={`confirm-message ${status}`}>
+        <AuthLayout>
+                <h1 className="auth-title">{status === "success" ? "Почта подтверждена" : "Подтверждение регистрации"}</h1>
+                <div className={`auth-message ${status === "success" ? "auth-message--success" : status === "error" ? "auth-message--error" : "auth-message--info"}`} role="status">
                     {message || "Подтверждение..."}
                 </div>
-                <button onClick={handleGoToLogin} className="confirm-button">
+                <button onClick={handleGoToLogin} className="auth-button">
                     Перейти ко входу
                 </button>
-            </div>
-        </div>
+        </AuthLayout>
     );
 };
 
