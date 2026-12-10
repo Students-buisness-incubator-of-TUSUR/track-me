@@ -28,10 +28,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MeetingSummaryService {
-    /**
-     * Период выборки несостоявщихся встреч.
-     */
-    private static final int MEETING_SUMMARY_PERIOD = 7;
+    private static final LocalTime WEEKLY_REPORT_TIME = LocalTime.of(9, 0);
     private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Tomsk");
 
     /**
@@ -57,33 +54,43 @@ public class MeetingSummaryService {
     public void reportAboutNotHappenedMeetings() {
         log.info("Scheduled not happened meetings summary started");
 
-        var now = OffsetDateTime.now(REPORT_ZONE);
-        var dateAfter = now.minusDays(MEETING_SUMMARY_PERIOD);
-
-        meetingEventsProducer.sendMeetingSummaryEvents(findMissedMeetings(
-                MeetingSpecification.startDateAfter(dateAfter), now));
+        publishMissedMeetings(OffsetDateTime.now(REPORT_ZONE));
         log.info("Scheduled not happened meetings summary completed");
+    }
+
+    void publishMissedMeetings(OffsetDateTime now) {
+        var cutoff = reportWeekStart(now);
+        meetingEventsProducer.sendMeetingSummaryEvents(findMissedMeetings(
+                meetingsInPeriod(cutoff.minusWeeks(1), cutoff)));
     }
 
     @Transactional(readOnly = true)
     public List<MeetingSummaryEvent> currentMissedMeetings() {
-        var now = OffsetDateTime.now(REPORT_ZONE);
-        var monday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        var start = monday.atTime(LocalTime.of(9, 0)).atZone(REPORT_ZONE).toOffsetDateTime();
-        var week = MeetingSpecification.startDateAfter(start).and(MeetingSpecification.startDateBefore(now));
-        var organization = OrganizationContext.getOrganizationId().filter(id -> !OrganizationContext.isOverlord());
-        var period = organization.map(id -> week.and(MeetingSpecification.organizationEquals(id))).orElse(week);
-        return findMissedMeetings(period, now);
+        return currentMissedMeetings(OffsetDateTime.now(REPORT_ZONE));
     }
 
-    private List<MeetingSummaryEvent> findMissedMeetings(Specification<Meeting> period, OffsetDateTime now) {
-        Specification<Meeting> isCancelled = MeetingSpecification.withStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
-        Specification<Meeting> isScheduled = MeetingSpecification.withStatus(MeetingStatus.SCHEDULED);
-        Specification<Meeting> isOverdue = MeetingSpecification.startDateBefore(now);
+    List<MeetingSummaryEvent> currentMissedMeetings(OffsetDateTime now) {
+        var week = meetingsInPeriod(reportWeekStart(now), now);
+        var organization = OrganizationContext.getOrganizationId().filter(id -> !OrganizationContext.isOverlord());
+        var period = organization.map(id -> week.and(MeetingSpecification.organizationEquals(id))).orElse(week);
+        return findMissedMeetings(period);
+    }
 
-        Specification<Meeting> statusCondition = isCancelled.or(isScheduled.and(isOverdue));
-        Specification<Meeting> spec = period.and(statusCondition);
+    private static OffsetDateTime reportWeekStart(OffsetDateTime now) {
+        var monday = now.atZoneSameInstant(REPORT_ZONE).toLocalDate()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        var start = monday.atTime(WEEKLY_REPORT_TIME).atZone(REPORT_ZONE).toOffsetDateTime();
+        return now.isBefore(start) ? start.minusWeeks(1) : start;
+    }
 
+    private static Specification<Meeting> meetingsInPeriod(OffsetDateTime from, OffsetDateTime until) {
+        return MeetingSpecification.startDateAfter(from).and(MeetingSpecification.startDateBefore(until));
+    }
+
+    private List<MeetingSummaryEvent> findMissedMeetings(Specification<Meeting> period) {
+        var missed = MeetingSpecification.withStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED)
+                .or(MeetingSpecification.withStatus(MeetingStatus.SCHEDULED));
+        var spec = period.and(missed);
         List<Meeting> meetings = meetingRepository.findAll(spec);
         List<MeetingSummaryEvent> meetingSummaryEvents = new ArrayList<>();
         for (Meeting meeting : meetings) {
