@@ -2,6 +2,9 @@ import React, { useState, useEffect } from "react";
 import "./Register.css";
 import LoginAPI from "../../services/login-service";
 import InputBox from "../input-box/InputBox";
+import AuthLayout from "../AuthLayout";
+import {yandexLoginUrl} from "../yandex-login-url";
+import { passwordChecks as validatePassword, passwordRequirements, REGISTRATION_PASSWORD_SPECIAL_CHARACTERS } from '../../utils/password-validation';
 const Register = () => {
     const basePath = process.env.REACT_APP_BASE_PATH || "";
     const [username, _setUsername] = useState("");
@@ -10,6 +13,11 @@ const Register = () => {
     const [email, setEmail] = useState("");
     const [phoneNumber, setPhoneNumber] = useState("");
     const [role, setRole] = useState("TRACKER");
+    const [organizationId, setOrganizationId] = useState("");
+    const [organizations, setOrganizations] = useState([]);
+    const [organizationsLoading, setOrganizationsLoading] = useState(true);
+    const [organizationsError, setOrganizationsError] = useState("");
+    const [organizationAttempt, setOrganizationAttempt] = useState(0);
     const [errorMessage, setErrorMessage] = useState("");
     const [showModal, setShowModal] = useState(false);
     const [acceptedPolicy, setAcceptedPolicy] = useState(false);
@@ -53,22 +61,30 @@ const Register = () => {
             + (/[^A-Za-z0-9_.-]/.test(username) ? "• имя пользователя должно содержать только латинские буквы, цифры, _, ., -\n" : "");
     }
 
-    const passwordChecks = () => {
-        const passwordMin = 6;
-        
-        if (password.length === 0) return "";
-        
-        const isValidChar = (char) => /[A-Za-z0-9@$!%*?&_-]/.test(char);
-        const validPassword = password.split("").every(isValidChar);
-        
-        return ""
-            + (!/[A-Z]/.test(password) ? "• пароль должен содержать заглавную букву\n" : "")
-            + (!/[a-z]/.test(password) ? "• пароль должен содержать строчную букву\n" : "")
-            + (!/[0-9]/.test(password) ? "• пароль должен содержать цифру\n" : "")
-            + (!/[@$!%*?&_-]/.test(password) ? "• пароль должен содержать специальный символ (@$!%*?&_-)\n" : "")
-            + ((password.length < passwordMin) ? `• длина пароля должна быть не менее ${passwordMin} символов\n` : "")
-            + (!validPassword ? "• пароль должен содержать только латинские символы\n" : "");
-    }
+    const passwordChecks = () => validatePassword(password, REGISTRATION_PASSWORD_SPECIAL_CHARACTERS);
+
+    useEffect(() => {
+        let active = true;
+        setOrganizationsLoading(true);
+        setOrganizationsError("");
+        setOrganizationId("");
+        LoginAPI.availableOrganizations().then(response => {
+            if (!Array.isArray(response.data) || response.data.some(item =>
+                !item || typeof item.id !== 'string' || !item.id || typeof item.name !== 'string' || !item.name.trim())) {
+                throw new Error('Invalid organizations response');
+            }
+            if (active) setOrganizations(response.data);
+        }).catch(() => {
+            if (active) {
+                setOrganizations([]);
+                setOrganizationsError("Не удалось загрузить организации. Попробуйте снова.");
+            }
+        }).finally(() => { if (active) setOrganizationsLoading(false); });
+        return () => { active = false; };
+    }, [organizationAttempt]);
+
+    const hasSelectedOrganization = !organizationsLoading && !organizationsError &&
+        organizations.some(organization => organization.id === organizationId);
 
     const handleRegister = (e) => {
         e.preventDefault();
@@ -84,13 +100,18 @@ const Register = () => {
             return;
         }
         
+        if (!hasSelectedOrganization) {
+            setErrorMessage("Выберите доступную организацию для регистрации");
+            return;
+        }
+
         setShowModal(true);
     };
 
     const handleModalSubmit = () => {
-        if (!acceptedPolicy || !acceptedPersonalData) return;
+        if (!acceptedPolicy || !acceptedPersonalData || !hasSelectedOrganization) return;
 
-        const userData = { username, password, fullName, email, phoneNumber, role };
+        const userData = { username, password, fullName, email, phoneNumber, role, organizationId };
         LoginAPI.register(userData)
             .then((response) => {
                 if (response.status === 200) {
@@ -107,13 +128,6 @@ const Register = () => {
             });
     };
 
-    const handleBack = () => {
-        if (showModal) {
-            setShowModal(false);
-        } else {
-            window.history.back();
-        }
-    };
     //Берем параметры из URL 
     useEffect(() => {
         // Читаем параметры из адресной строки браузера
@@ -131,11 +145,15 @@ const Register = () => {
     }, []);
 
     return (
-        <div className="register-container">
-            <div className="register-box">
-                <h1 className="register-title">Регистрация</h1>
-                {errorMessage && <div className="error-message">{errorMessage}</div>}
-                <form className="register-form" onSubmit={handleRegister}>
+        <AuthLayout wide>
+                <h1 className="auth-title">Регистрация</h1>
+                <p className="auth-lead">Аккаунт для трекера или администратора акселерационных программ. После регистрации дождитесь подтверждения.</p>
+                <a className="auth-button auth-button--secondary auth-button--yandex" href={yandexLoginUrl()}>
+                    <span className="auth-yandex-mark" aria-hidden="true">Я</span>Быстрее через Яндекс
+                </a>
+                <div className="auth-divider">или по имени пользователя</div>
+                {errorMessage && <p className="auth-message auth-message--error" role="alert">{errorMessage}</p>}
+                <form className="auth-form" aria-label="Регистрация" onSubmit={handleRegister}>
                     <InputBox
                         type="text"
                         name="username"
@@ -152,11 +170,11 @@ const Register = () => {
                         placeholder="Пароль"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        errorText={
-                            passwordChecks()
-                        }
                         required
                     />
+                    <div className="auth-password-rules" aria-label="Требования к паролю">
+                        {passwordRequirements(password, REGISTRATION_PASSWORD_SPECIAL_CHARACTERS).map(({ id, valid, hint, error }) => <span key={id} className={valid ? 'is-valid' : ''}>{password && id === 'characters' && !valid ? error : hint}</span>)}
+                    </div>
                     <InputBox
                         type="text"
                         name="fullName"
@@ -182,22 +200,39 @@ const Register = () => {
                         onChange={(e) => setPhoneNumber(e.target.value)}
                         required
                     />
-                    <select
-                        className="register-input"
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                    >
-                        <option value="TRACKER">Трекер</option>
-                        <option value="ADMIN">Администратор</option>
-                    </select>
-                    <button type="submit" className="register-button" disabled={passwordChecks() !== "" || usernameChecks() !== ""}>
+                    <div className="auth-field">
+                        <label htmlFor="register-role">Роль</label>
+                        <div className="auth-select">
+                            <select id="register-role" className="auth-input" value={role} onChange={(e) => setRole(e.target.value)}>
+                                <option value="TRACKER">Трекер</option>
+                                <option value="ADMIN">Администратор</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div className="auth-field">
+                        <label htmlFor="register-organization">Организация</label>
+                        <div className="auth-select">
+                            <select id="register-organization" className="auth-input" required
+                                value={organizationId} onChange={event => setOrganizationId(event.target.value)}
+                                disabled={organizationsLoading || Boolean(organizationsError) || !organizations.length}
+                                aria-describedby="register-organization-status">
+                                <option value="">Выберите организацию</option>
+                                {organizations.map(organization => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+                            </select>
+                        </div>
+                        <div id="register-organization-status">
+                            {organizationsLoading && <p role="status">Загрузка организаций…</p>}
+                            {organizationsError && <p className="auth-message auth-message--error" role="alert">{organizationsError}</p>}
+                            {!organizationsLoading && !organizationsError && !organizations.length && <p role="status">Нет организаций, доступных для регистрации.</p>}
+                            {!organizationsLoading && (organizationsError || !organizations.length) &&
+                                <button type="button" className="auth-button auth-button--secondary" onClick={() => setOrganizationAttempt(attempt => attempt + 1)}>Повторить загрузку</button>}
+                        </div>
+                    </div>
+                    <button type="submit" className="auth-button" disabled={passwordChecks() !== "" || usernameChecks() !== "" || !hasSelectedOrganization}>
                         Зарегистрироваться
                     </button>
                 </form>
-                <button onClick={handleBack} className="register-button back-button">
-                    Назад
-                </button>
-            </div>
+                <p className="auth-bottom">Уже есть аккаунт? <a className="auth-link" href={`${basePath}/client/login`}>Войти</a></p>
             {showModal && (
                 <div className="modal-overlay" onClick={() => setShowModal(false)}>
                     <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -247,7 +282,7 @@ const Register = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </AuthLayout>
     );
 };
 
