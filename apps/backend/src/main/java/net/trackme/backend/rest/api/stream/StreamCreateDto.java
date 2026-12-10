@@ -3,6 +3,8 @@ package net.trackme.backend.rest.api.stream;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 
+import net.trackme.backend.domain.TrackingStage;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -25,10 +27,11 @@ public record StreamCreateDto(
         @Schema(description = "Описание потока")
         String description,
         @Schema(description = "Дата начала трека")
-        @NotNull(message = "Дата начала трека не может быть пустой")
         @FutureOrPresent(message = "Дата начала трека должна быть в будущем")
         LocalDate trackStartDate,
         @Schema(description = "Количество встреч в потоке", defaultValue = "10")
-        Integer meetingsCount
+        Integer meetingsCount,
+        @Schema(description = "Этапы трекинга")
+        List<TrackingStage> trackingStages
 ) {
 }
