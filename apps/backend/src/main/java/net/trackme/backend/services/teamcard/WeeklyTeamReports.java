@@ -158,7 +158,7 @@ public class WeeklyTeamReports {
         if (fullName == null || fullName.isBlank()) {
             return "Не назначен";
         }
-        String[] parts = fullName.trim().split(" ");
+        String[] parts = fullName.trim().split("\\s+");
         return parts.length >= 2 ? parts[0] + " " + parts[1] : fullName;
     }
 
