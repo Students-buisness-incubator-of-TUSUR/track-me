@@ -122,7 +122,24 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
         mockMvc.perform(get(REPORTS + "/missed-meetings").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
-                        "\"'  =1+1\";\"Поток; \"\"А\"\"\";\"\";\"1\";\"https://example.org/meeting\"")));
+                        "\"'  =1+1\";\"Поток; \"\"А\"\"\";\"Не назначен\";\"1\";\"https://example.org/meeting\"")));
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPER_ADMIN")
+    void lowGradeArchiveUsesTheMailOrderAndTrackerName() throws Exception {
+        var rows = List.of(
+                new TeamCardLowGradeSummaryEvent("Бета", "Поток", new BigDecimal("0.20"),
+                        "Иванов Иван Иванович", null, null),
+                new TeamCardLowGradeSummaryEvent("Alpha", "Поток", new BigDecimal("0.10"),
+                        "Петров Пётр Петрович", null, null));
+        weeklyTeamReports.archiveLowGrade(Instant.now(), rows);
+
+        mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(
+                        "\"Alpha\";\"Поток\";\"Петров Пётр\";\"0.10\"\r\n"
+                                + "\"Бета\";\"Поток\";\"Иванов Иван\";\"0.20\"")));
     }
 
     private TeamCard saveLowGradeTeam(String name, UUID organization) {

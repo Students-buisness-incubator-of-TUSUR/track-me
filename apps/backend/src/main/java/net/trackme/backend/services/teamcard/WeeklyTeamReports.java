@@ -1,15 +1,23 @@
 package net.trackme.backend.services.teamcard;
 
+import java.text.Collator;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.backend.domain.WeeklyTeamReport;
@@ -28,6 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @RequiredArgsConstructor
 public class WeeklyTeamReports {
+    private static final Pattern ENGLISH_NAME = Pattern.compile("^[A-Za-z].*");
+    private static final LocalTime WEEKLY_REPORT_TIME = LocalTime.of(9, 0);
     private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Tomsk");
     private final WeeklyTeamReportRepository reports;
     private final PlatformTransactionManager transactions;
@@ -97,8 +107,10 @@ public class WeeklyTeamReports {
     }
 
     private static LocalDate previousMonday(Instant runAt) {
-        return runAt.atZone(REPORT_ZONE).toLocalDate()
-                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);
+        var local = runAt.atZone(REPORT_ZONE);
+        var monday = local.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        var start = monday.atTime(WEEKLY_REPORT_TIME).atZone(REPORT_ZONE);
+        return monday.minusWeeks(local.isBefore(start) ? 2 : 1);
     }
 
     private static String key(Kind kind, LocalDate week) {
@@ -111,8 +123,9 @@ public class WeeklyTeamReports {
         }
         var csv = new StringJoiner("\r\n", "\uFEFF", "\r\n");
         csv.add("Команда;Поток;Трекер;Средний рейтинг");
-        rows.forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
-                row.trackerFullName(), row.averageGrade().toPlainString())));
+        rowsInEmailOrder(rows, TeamCardLowGradeSummaryEvent::streamName, TeamCardLowGradeSummaryEvent::teamCardName)
+                .forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
+                        trackerName(row.trackerFullName()), row.averageGrade().toPlainString())));
         return csv.toString();
     }
 
@@ -122,9 +135,35 @@ public class WeeklyTeamReports {
         }
         var csv = new StringJoiner("\r\n", "\uFEFF", "\r\n");
         csv.add("Команда;Поток;Трекер;Номер встречи;Ссылка");
-        rows.forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
-                row.trackerFullName(), row.meetingNumber(), row.meetingLink())));
+        rowsInEmailOrder(rows, TeamCardSummaryEvent::streamName, TeamCardSummaryEvent::teamCardName)
+                .forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
+                        trackerName(row.trackerFullName()), meetingNumber(row.meetingNumber()), row.meetingLink())));
         return csv.toString();
+    }
+
+    private static <T> Stream<T> rowsInEmailOrder(List<T> rows, Function<T, String> streamName,
+                                                  Function<T, String> teamName) {
+        var streams = new LinkedHashMap<String, List<T>>();
+        for (var row : rows) {
+            streams.computeIfAbsent(streamName.apply(row), ignored -> new ArrayList<>()).add(row);
+        }
+        var alphabet = Collator.getInstance(Locale.of("ru", "RU"));
+        Comparator<String> names = Comparator.comparing((String name) -> !ENGLISH_NAME.matcher(name).matches())
+                .thenComparing(alphabet);
+        var order = Comparator.comparing(teamName, Comparator.nullsLast(names));
+        return streams.values().stream().flatMap(teams -> teams.stream().sorted(order));
+    }
+
+    private static String trackerName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return "Не назначен";
+        }
+        String[] parts = fullName.trim().split("\\s+");
+        return parts.length >= 2 ? parts[0] + " " + parts[1] : fullName;
+    }
+
+    private static String meetingNumber(String number) {
+        return number == null || number.isBlank() ? "не указан" : number;
     }
 
     private static String line(String... cells) {
