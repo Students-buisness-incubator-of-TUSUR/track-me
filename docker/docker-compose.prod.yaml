@@ -22,7 +22,7 @@
 x-logging: &logging-limits
   driver: json-file
   options:
-    max-size: "20m"
+    max-size: "50m"
     max-file: "5"
 
 services:
