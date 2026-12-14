@@ -390,6 +390,27 @@ class DefaultUserControllerTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @WithMockUser(username = "overlord", roles = "OVERLORD")
+  void getSuperAdmins_success() throws Exception {
+    mockMvc.perform(post("/api/v1/users/super-administrators")
+            .contentType("application/json")
+            .content("""
+                {"filters": []}
+                """)
+            .with(csrf()))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  @WithMockUser(username = "overlord", roles = "OVERLORD")
+  void promoteToSuperAdmin_success() throws Exception {
+    mockMvc.perform(post("/api/v1/users/promote")
+            .param("username", "admin")
+            .with(csrf()))
+        .andExpect(status().isOk());
+  }
+
+  @Test
   @WithMockUser(username = "superadmin", roles = "SUPER_ADMIN")
   void deleteUser_ronin_success() throws Exception {
     mockMvc.perform(delete("/api/v1/users")

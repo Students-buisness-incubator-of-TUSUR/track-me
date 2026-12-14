@@ -96,6 +96,12 @@ jobs:
             set_env_var YANDEX_CLIENT_ID "${YANDEX_CLIENT_ID:-}"
             set_env_var YANDEX_CLIENT_SECRET "${YANDEX_CLIENT_SECRET:-}"
 
+            # Dev-стенд: трекеры не должны получать операционные письма и Telegram-сообщения.
+            # Сводки по-прежнему уходят администраторам (ADMIN/SUPER_ADMIN).
+            set_env_var TRACKER_EMAILS_ENABLED "false"
+            set_env_var TRACKER_MESSAGES_ENABLED "false"
+            set_env_var MAIL_SUMMARY_SEND_ROLES "ADMIN,SUPER_ADMIN"
+
             docker compose pull
             docker compose up -d
             docker image prune -f

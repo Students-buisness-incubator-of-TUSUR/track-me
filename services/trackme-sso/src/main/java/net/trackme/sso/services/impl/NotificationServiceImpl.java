@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.util.HtmlUtils;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +40,7 @@ public class NotificationServiceImpl implements NotificationService {
     private static final String FIELD_MEETING_DATE = "meetingDate";
     private static final String FIELD_APP_NAME = "appName";
     private static final String FIELD_SUPPORT_EMAIL = "supportEmail";
+    private static final String FIELD_ORGANIZATION_ID = "organizationId";
 
     private static final Collator RUSSIAN_COLLATOR = Collator.getInstance(Locale.of("ru", "RU"));
 
@@ -55,6 +58,11 @@ public class NotificationServiceImpl implements NotificationService {
                                                    String trackerFullName) {
         var emailTo = userRepository.findByUsername(teamCardUsername)
                 .orElseThrow();
+        if (!shouldSendTrackerEmail(emailTo)) {
+            log.debug("Tracker emails are disabled; skipping not-happened notification for {}",
+                    teamCardUsername);
+            return;
+        }
 
         String fullName = (trackerFullName != null && !trackerFullName.isBlank())
         ? getShortName(trackerFullName)
@@ -78,6 +86,18 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     public void sendTeamCardSummary(
             List<Map<String, String>> teamCardSummaryEvents) {
+        String subject = "[" + appProperties.getMail().getSubject() + "] Сводка по пропущенным встречам";
+        String templateName = "email-not-happened-meetings-summary.html";
+
+        // Формируем отдельную сводку для каждой организации, чтобы не раскрывать данные между арендаторами
+        for (var entry : groupByOrganization(teamCardSummaryEvents).entrySet()) {
+            String summary = buildTeamCardSummary(entry.getValue());
+            sendMessageToAnyEmails(subject, templateName, summary, entry.getKey());
+        }
+    }
+
+    private String buildTeamCardSummary(
+            List<Map<String, String>> teamCardSummaryEvents) {
         // Группируем по потокам
         Map<String, List<Map<String, String>>> groupedByStream = groupAndSortByStream(teamCardSummaryEvents);
 
@@ -87,33 +107,41 @@ public class NotificationServiceImpl implements NotificationService {
             String streamName = entry.getKey();
             List<Map<String, String>> streamEvents = entry.getValue();
 
-            int meetingNumber = 1; // Нумерация встреч начинается с 1 для каждого потока
+            int rowNumber = 1;
 
             for (var event : streamEvents) {
                 String trackerInfo = getShortName(event.getOrDefault(FIELD_TRACKER_FULL_NAME, NOT_ASSIGNED));
+                String meetingNumber = event.get(FIELD_MEETING_NUMBER);
 
-                var info = String.format("%d. Поток: %s - Команда: %s - Трекер: %s - Встреча: %d<br>Ссылка на встречу: %s",
-                        meetingNumber,
+                var info = String.format("%d. Поток: %s - Команда: %s - Трекер: %s - Встреча: %s<br>Ссылка на встречу: %s",
+                        rowNumber,
                         streamName,
                         event.get(FIELD_TEAM_CARD_NAME),
                         trackerInfo,
-                        meetingNumber,
+                        StringUtils.hasText(meetingNumber) ? HtmlUtils.htmlEscape(meetingNumber) : "не указан",
                         event.get(FIELD_MEETING_LINK));
-                meetingNumber++;
+                rowNumber++;
                 infos.add(info);
             }
         }
 
-        String summary = String.join("<br><br>", infos);
-
-        sendMessageToAnyEmails(
-                "[" + appProperties.getMail().getSubject() + "] Сводка по пропущенным встречам",
-                "email-not-happened-meetings-summary.html",
-                summary);
+        return String.join("<br><br>", infos);
     }
 
     @Override
     public void sendTeamCardLowGradeSummary(
+            List<Map<String, String>> teamCardLowGradeSummaryEvents) {
+        String subject = "[" + appProperties.getMail().getSubject() + "] Сводка по командам с низким рейтингом";
+        String templateName = "email-team-card-low-grade-summary.html";
+
+        // Формируем отдельную сводку для каждой организации, чтобы не раскрывать данные между арендаторами
+        for (var entry : groupByOrganization(teamCardLowGradeSummaryEvents).entrySet()) {
+            String summary = buildTeamCardLowGradeSummary(entry.getValue());
+            sendMessageToAnyEmails(subject, templateName, summary, entry.getKey());
+        }
+    }
+
+    private String buildTeamCardLowGradeSummary(
             List<Map<String, String>> teamCardLowGradeSummaryEvents) {
         // Группируем по потокам
         Map<String, List<Map<String, String>>> groupedByStream = groupAndSortByStream(teamCardLowGradeSummaryEvents);
@@ -140,12 +168,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         }
 
-        String summary = String.join("<br><br>", infos);
-
-        sendMessageToAnyEmails(
-                "[" + appProperties.getMail().getSubject() + "] Сводка по командам с низким рейтингом",
-                "email-team-card-low-grade-summary.html",
-                summary);
+        return String.join("<br><br>", infos);
     }
 
     /**
@@ -196,7 +219,35 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
-    private void sendMessageToAnyEmails(String subject, String templateName, String summary) {
+    /**
+     * Делит события сводки по организациям.
+     * События без идентификатора организации попадают в общую группу
+     * и обрабатываются по прежним правилам (рассылка всем получателям),
+     * чтобы сохранить совместимость со старыми сообщениями.
+     */
+    private Map<String, List<Map<String, String>>> groupByOrganization(
+            List<Map<String, String>> events) {
+
+        Map<String, List<Map<String, String>>> grouped = new LinkedHashMap<>();
+
+        if (events.isEmpty()) {
+            grouped.put(null, List.of());
+            return grouped;
+        }
+
+        for (var event : events) {
+            String organizationId = event.get(FIELD_ORGANIZATION_ID);
+            String key = organizationId == null || organizationId.isBlank()
+                    ? null
+                    : organizationId;
+            grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(event);
+        }
+
+        return grouped;
+    }
+
+    private void sendMessageToAnyEmails(String subject, String templateName, String summary,
+                                        String organizationId) {
         var emailTos = userRepository.findAll()
                 .stream()
                 .filter(userEntity -> userEntity
@@ -208,6 +259,7 @@ public class NotificationServiceImpl implements NotificationService {
                                 .contains(roleEntity.getCode())))
                 .filter(UserEntity::getActive)
                 .filter(user -> user.getEmail() != null && !user.getEmail().isBlank())
+                .filter(user -> isUserInOrganization(user, organizationId))
                 .toList();
 
         if (emailTos.isEmpty()) {
@@ -229,6 +281,19 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    /**
+     * Проверяет, что пользователь относится к указанной организации.
+     * Если организация не задана (старый формат события), ограничение не применяется.
+     */
+    private boolean isUserInOrganization(UserEntity user, String organizationId) {
+        if (organizationId == null) {
+            return true;
+        }
+        return user.getOrganization() != null
+                && user.getOrganization().getId() != null
+                && organizationId.equals(user.getOrganization().getId().toString());
+    }
+
     private static final ZoneId TOMSK_ZONE = ZoneId.of("Asia/Tomsk");
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
@@ -243,6 +308,10 @@ public class NotificationServiceImpl implements NotificationService {
                                  String meetingLink, OffsetDateTime meetingDate,
                                  String templateName, String subject,
                                  Map<String, Object> extraParams) {
+        if (!appProperties.getNotifications().isTrackerEmailsEnabled()) {
+            log.debug("Tracker emails are disabled; skipping meeting email to {}", recipient.email());
+            return;
+        }
         String formattedDate = formatToTomsk(meetingDate);
         Map<String, Object> vars = new java.util.HashMap<>();
         vars.put(FIELD_FULL_NAME, recipient.fullName());
@@ -264,6 +333,11 @@ public class NotificationServiceImpl implements NotificationService {
                                            Map<String, Object> extraParams) {
         userRepository.findByUsername(username).ifPresentOrElse(
                 user -> {
+                    if (!shouldSendTrackerEmail(user)) {
+                        log.debug("Tracker emails are disabled; skipping meeting email to username {}",
+                                username);
+                        return;
+                    }
                     if (user.getEmail() == null || user.getEmail().isBlank()) {
                         log.warn("User {} has no email, skipping meeting email", username);
                         return;
@@ -275,6 +349,15 @@ public class NotificationServiceImpl implements NotificationService {
                 },
                 () -> log.warn("User {} not found in SSO, skipping meeting email", username)
         );
+    }
+
+    private boolean shouldSendTrackerEmail(UserEntity user) {
+        if (appProperties.getNotifications().isTrackerEmailsEnabled()) {
+            return true;
+        }
+        var adminRoles = appProperties.getMail().getSummarySendRoles();
+        return adminRoles != null && user.getRoles().stream()
+                .anyMatch(role -> adminRoles.contains(role.getCode()));
     }
 
     private String getShortName(String fullName) {

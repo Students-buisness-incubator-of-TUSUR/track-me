@@ -62,9 +62,16 @@ public class SocialRegistrationController {
     }
 
     public record Registration(String username, String role, boolean licenseAccepted,
-                               boolean policyAccepted, boolean consent, String phoneNumber) {
-        public Registration(String username, String role, boolean licenseAccepted, boolean policyAccepted, boolean consent) {
-            this(username, role, licenseAccepted, policyAccepted, consent, null);
+                               boolean policyAccepted, boolean consent, String phoneNumber,
+                               String organizationId) {
+        public Registration(String username, String role, boolean licenseAccepted,
+                            boolean policyAccepted, boolean consent, String phoneNumber) {
+            this(username, role, licenseAccepted, policyAccepted, consent, phoneNumber, null);
+        }
+
+        public Registration(String username, String role, boolean licenseAccepted,
+                            boolean policyAccepted, boolean consent) {
+            this(username, role, licenseAccepted, policyAccepted, consent, null, null);
         }
     }
 
@@ -74,8 +81,7 @@ public class SocialRegistrationController {
             HttpServletRequest request,
             @org.springframework.web.bind.annotation.RequestBody Registration body) {
         // The same validation is shared by API and legacy POST; all identity data stays in the session.
-        register(request, body.username() == null ? "" : body.username(),
-                body.role() == null ? "" : body.role(), body.licenseAccepted(), body.policyAccepted(), body.consent(), body.phoneNumber());
+        register(request, body);
         Object fields = request.getSession().getAttribute(FIELD_ERRORS);
         if (fields != null) {
             request.getSession().removeAttribute(FIELD_ERRORS);
@@ -92,24 +98,29 @@ public class SocialRegistrationController {
                            @RequestParam(defaultValue = "") String role,
                            @RequestParam(defaultValue = "false") boolean licenseAccepted,
                            @RequestParam(defaultValue = "false") boolean policyAccepted,
-                           @RequestParam(defaultValue = "false") boolean consent) {
-        return register(request, username, role, licenseAccepted, policyAccepted, consent, null);
+                           @RequestParam(defaultValue = "false") boolean consent,
+                           @RequestParam(required = false) String organizationId) {
+        return register(request, new Registration(username, role, licenseAccepted,
+                policyAccepted, consent, null, organizationId));
     }
 
-    private String register(HttpServletRequest request, String username, String role,
-                            boolean licenseAccepted, boolean policyAccepted, boolean consent, String phoneNumber) {
+    private String register(HttpServletRequest request, Registration body) {
         request.removeAttribute(REGISTERED);
         request.getSession().removeAttribute(FIELD_ERRORS);
         request.getSession().removeAttribute(ERROR);
-        username = SocialAccountService.normalizeUsername(username);
+        String username = SocialAccountService.normalizeUsername(
+                body.username() == null ? "" : body.username());
+        String role = body.role() == null ? "" : body.role();
+        String phoneNumber = body.phoneNumber();
+        String organizationId = body.organizationId();
         Map<String, String> fields = new LinkedHashMap<>();
         if (!username.matches("[a-zA-Z0-9._-]{6,100}")) {
             fields.put(USERNAME, "Введите от 6 до 100 символов: латинские буквы, цифры, _, . или -.");
         }
         if (!Set.of("TRACKER", "ADMIN").contains(role)) fields.put("role", "Выберите роль.");
-        if (!licenseAccepted) fields.put("licenseAccepted", "Примите условия лицензионного соглашения.");
-        if (!policyAccepted) fields.put("policyAccepted", "Подтвердите ознакомление с политикой.");
-        if (!consent) fields.put("consent", "Необходимо согласие на обработку персональных данных.");
+        if (!body.licenseAccepted()) fields.put("licenseAccepted", "Примите условия лицензионного соглашения.");
+        if (!body.policyAccepted()) fields.put("policyAccepted", "Подтвердите ознакомление с политикой.");
+        if (!body.consent()) fields.put("consent", "Необходимо согласие на обработку персональных данных.");
         if (phoneNumber != null && !phoneNumber.isBlank() && !phoneNumber.matches("\\+?\\d{10,15}")) {
             fields.put("phoneNumber", "Введите от 10 до 15 цифр; в начале допустим +.");
         }
@@ -119,8 +130,11 @@ public class SocialRegistrationController {
             return COMPLETE_REDIRECT;
         }
         try {
-            if (phoneNumber == null || phoneNumber.isBlank()) accounts.register(pending(request), username, role);
-            else accounts.register(pending(request), username, role, phoneNumber);
+            if (phoneNumber == null || phoneNumber.isBlank()) {
+                accounts.register(pending(request), username, role, "", organizationId);
+            } else {
+                accounts.register(pending(request), username, role, phoneNumber, organizationId);
+            }
             request.setAttribute(REGISTERED, true);
             request.getSession().removeAttribute(SocialLoginHandler.PENDING);
             request.getSession().setAttribute(ERROR,

@@ -108,11 +108,12 @@ class RegistrationControllerTest extends AbstractIntegrationTest {
                         .content("""
                                 {
                                     "username": "johndoe",
-                                    "password": "password123U!",
+                                    "password": "password123U_",
                                     "phoneNumber": "+79001234567",
                                     "fullName": "John Doe",
                                     "email": "john@john.john",
-                                    "role": "USER"
+                                    "role": "TRACKER",
+                                    "organizationId": "00000000-0000-0000-0000-000000000001"
                                 }
                                 """)
                         .with(csrf()))

@@ -173,6 +173,18 @@ public class MeetingDataBackfiller {
             meeting.setStreamIds(streamIds);
             updated = true;
         }
+        if (teamData.getOrganizationId() != null
+                && (!Objects.equals(meeting.getOrganizationId(), teamData.getOrganizationId())
+                || !Objects.equals(meeting.getOrganizationName(), teamData.getOrganizationName()))) {
+            meeting.setOrganizationId(teamData.getOrganizationId());
+            meeting.setOrganizationName(teamData.getOrganizationName());
+            updated = true;
+        }
+        boolean passive = Boolean.TRUE.equals(teamData.getPassive());
+        if (!Objects.equals(meeting.getTeamCardPassive(), passive)) {
+            meeting.setTeamCardPassive(passive);
+            updated = true;
+        }
         BigDecimal oldWeight = meeting.getTeamStatusValue();
         meeting.updateTeamStatusValue();
         return oldWeight == null || oldWeight.compareTo(meeting.getTeamStatusValue()) != 0 || updated;

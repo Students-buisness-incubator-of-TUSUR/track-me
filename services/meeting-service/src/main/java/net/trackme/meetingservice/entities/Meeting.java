@@ -70,6 +70,14 @@ public class Meeting {
     @Column(name = "team_name", nullable = true)
     private String teamName;
 
+    /** Идентификатор организации, которой принадлежит встреча. */
+    @Column(name = "organization_id", nullable = true)
+    private UUID organizationId;
+
+    /** Название организации (денормализовано для фильтрации и отчётов). */
+    @Column(name = "organization_name", nullable = true)
+    private String organizationName;
+
     @Column(name = "tracker_id", nullable = true)
     private String trackerId;
 
@@ -88,6 +96,14 @@ public class Meeting {
     @Column(name = "team_card_passive", nullable = false)
     @Builder.Default
     private Boolean teamCardPassive = false;
+
+    /**
+     * Признак того, что встреча была автоматически закрыта как несостоявшаяся
+     * при отчислении команды. Такие встречи удаляются при восстановлении команды.
+     */
+    @Column(name = "closed_by_expulsion", nullable = false)
+    @Builder.Default
+    private boolean closedByExpulsion = false;
 
     @Builder.Default
     @ElementCollection

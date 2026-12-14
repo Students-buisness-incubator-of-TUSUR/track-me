@@ -84,8 +84,10 @@ public interface TeamCardsAdminRestController {
   @PostMapping(value = "team-cards",
                produces = "application/json")
   @Operation(summary = "Получение списка карточек команд",
-      description = "sort=streamEndDate,desc группирует команды по потокам с убыванием даты окончания; "
-          + "внутри потока — рейтинг по убыванию, кириллические и затем латинские названия по алфавиту.")
+      description = "sort=streamEndDate,desc ставит отчисленные команды после всех остальных до пагинации. "
+          + "В каждой группе: потоки по убыванию даты окончания, внутри потока — рейтинг по убыванию, "
+          + "при равном рейтинге — кириллические и затем латинские названия по алфавиту. "
+          + "sort=teamActivity,asc использует тот же порядок команд без группировки по потокам.")
   ResponseEntity<PagedModel<TeamCardDto>> getTeamCards(
       @ParameterObject
       @PageableDefault

@@ -22,6 +22,22 @@ public interface MeetingService {
 
     void deleteMeeting(UUID meetingId);
 
+    /**
+     * Закрывает все запланированные встречи команды как несостоявшиеся
+     * при её отчислении.
+     *
+     * @param teamCardId идентификатор карточки команды
+     */
+    void closeScheduledMeetingsForPassiveTeam(UUID teamCardId);
+
+    /**
+     * Удаляет встречи, которые были автоматически закрыты при отчислении команды.
+     * Вызывается при восстановлении команды.
+     *
+     * @param teamCardId идентификатор карточки команды
+     */
+    void deleteMeetingsClosedForPassiveTeam(UUID teamCardId);
+
     void addMeetingImage(UUID meetingId, MultipartFile file);
 
     Resource getMeetingImage(UUID meetingId);

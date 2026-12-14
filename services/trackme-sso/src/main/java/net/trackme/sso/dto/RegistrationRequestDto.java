@@ -22,7 +22,7 @@ public record RegistrationRequestDto(
     @Schema(description = "Пароль пользователя", example = "password123")
     @NotBlank(message = "Пароль не может быть пустым.")
     @Pattern(
-            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{6,}$",
+            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&_])[A-Za-z\\d@$!%*?&_]{6,}$",
             message = "Пароль должен содержать как минимум одну заглавную букву, одну строчную букву, одну цифру и один специальный символ."
     )
     @Size(min = 6, message = "Пароль должен быть не менее 6 символов.")
@@ -41,6 +41,23 @@ public record RegistrationRequestDto(
     @Email(message = "Email должен быть корректным.")
     String email,
     @NotBlank(message = "Роль не может быть пустой.")
-    String role
+    String role,
+    @Schema(description = "Идентификатор организации, выбранной при регистрации")
+    String organizationId
 ) {
+
+    /**
+     * Совместимый конструктор без организации.
+     *
+     * @param username    имя пользователя
+     * @param password    пароль
+     * @param phoneNumber номер телефона
+     * @param fullName    полное имя
+     * @param email       email
+     * @param role        роль
+     */
+    public RegistrationRequestDto(String username, String password, String phoneNumber,
+                                  String fullName, String email, String role) {
+        this(username, password, phoneNumber, fullName, email, role, null);
+    }
 }

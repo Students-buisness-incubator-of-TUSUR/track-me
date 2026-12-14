@@ -1,14 +1,14 @@
-import "./PasswordReset.css"
-
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 
 import LoginAPI from "../../services/login-service";
 import InputBox from "../input-box/InputBox";
+import AuthLayout from "../AuthLayout";
 
 import { passwordChecks } from "../../utils/password-validation";
 
 const PasswordReset = () => {
+    const basePath = process.env.REACT_APP_BASE_PATH || "";
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [status, setStatus] = useState(null);
@@ -31,17 +31,16 @@ const PasswordReset = () => {
     };
 
     return (
-        <div className="reset-container">
-            <div className="reset-box">
-                <h1 className="reset-title">Сброс пароля</h1>
+        <AuthLayout>
+                <h1 className="auth-title">Придумайте новый пароль</h1>
 
                 {status === "success" ? (
-                    <p className="reset-success">
+                    <p className="auth-message auth-message--success" role="status">
                         Пароль успешно изменён.{" "}
-                        <a href="/client/login" className="reset-link">Войти</a>
+                        <a href={`${basePath}/client/login`} className="auth-link">Войти</a>
                     </p>
                 ) : (
-                    <form className="reset-form" onSubmit={handleSubmit}>
+                    <form className="auth-form" onSubmit={handleSubmit}>
                         <InputBox
                             type="password"
                             placeholder="Новый пароль"
@@ -63,13 +62,13 @@ const PasswordReset = () => {
                             required
                         />
                         {status === "error" && (
-                            <p className="reset-error">
+                            <p className="auth-message auth-message--error" role="alert">
                                 Что-то пошло не так. Ссылка могла устареть.
                             </p>
                         )}
                         <button
                             type="submit"
-                            className="reset-button"
+                            className="auth-button"
                             disabled={
                                 loading ||
                                 passwordChecks(password) !== ""||
@@ -80,8 +79,8 @@ const PasswordReset = () => {
                         </button>
                     </form>
                 )}
-            </div>
-        </div>
+                {status !== "success" && <p className="auth-bottom"><a className="auth-link" href={`${basePath}/client/recovery`}>Запросить новую ссылку</a></p>}
+        </AuthLayout>
     );
 };
 

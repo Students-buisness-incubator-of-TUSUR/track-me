@@ -46,4 +46,11 @@ class MeetingTest {
         meeting.setTeamCardPassive(false);
         assertFalse(meeting.getTeamCardPassive());
     }
+
+    @Test
+    void closedByExpulsionIsFalseByDefault() {
+        Meeting meeting = new Meeting();
+
+        assertFalse(meeting.isClosedByExpulsion());
+    }
 }

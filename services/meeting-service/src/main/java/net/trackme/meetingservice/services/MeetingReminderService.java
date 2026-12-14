@@ -49,6 +49,10 @@ public class MeetingReminderService {
         log.info("Found {} meetings for reminder in {} days", meetings.size(), daysAhead);
 
         for (Meeting meeting : meetings) {
+            if (Boolean.TRUE.equals(meeting.getTeamCardPassive())) {
+                log.debug("Meeting {} belongs to a passive team, skipping reminder", meeting.getId());
+                continue;
+            }
             if (meeting.getTrackerUsername() == null) {
                 log.warn("Meeting {} has no trackerUsername, skipping reminder", meeting.getId());
                 continue;

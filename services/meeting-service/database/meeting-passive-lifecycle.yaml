@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: meeting-add-closed-by-expulsion
+      author: trackme-backend
+      changes:
+        - addColumn:
+            schemaName: ${db_schema}
+            tableName: meeting
+            columns:
+              - column:
+                  name: closed_by_expulsion
+                  type: boolean
+                  defaultValueBoolean: false
+                  remarks: "Встреча закрыта автоматически при отчислении команды"
+                  constraints:
+                    nullable: false
