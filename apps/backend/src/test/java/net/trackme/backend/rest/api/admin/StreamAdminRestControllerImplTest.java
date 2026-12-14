@@ -4,13 +4,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import net.trackme.backend.BaseApplicationTest;
 import net.trackme.backend.domain.NTIMarket;
 import net.trackme.backend.domain.Stream;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.repos.NtiMarketRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -69,6 +75,67 @@ class StreamAdminRestControllerImplTest extends BaseApplicationTest {
                 .andExpect(jsonPath("$.endDate", is(endDate.toString())))
                 .andExpect(jsonPath("$.description", is("Test description")))
                 .andExpect(jsonPath("$.trackStartDate", is(trackStartDate.toString())));
+    }
+
+    @Test
+    void createsStreamWithStagesAndReadsThemBackInDateOrder() throws Exception {
+        var start = LocalDate.now(ZoneId.systemDefault()).plusMonths(1);
+        var first = new TrackingStage(start, start.plusWeeks(4).minusDays(1));
+        var second = new TrackingStage(start.plusMonths(2), start.plusMonths(3));
+        var body = Map.of(
+                "name", "Stream with stages",
+                "startDate", start,
+                "endDate", second.endDate(),
+                "meetingsCount", 8,
+                "ntiMarketIds", List.of(ntiMarketRepository.findAll().getFirst().getId()),
+                "trackingStages", List.of(second, first)
+        );
+
+        var response = mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        var streamId = objectMapper.readTree(response.getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/v1/admin/stream/{id}", streamId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingStages[0].startDate").value(first.startDate().toString()))
+                .andExpect(jsonPath("$.trackingStages[1].endDate").value(second.endDate().toString()));
+
+        var withoutStages = new HashMap<>(body);
+        withoutStages.put("trackingStages", List.of());
+        mockMvc.perform(patch("/api/v1/admin/stream/{id}", streamId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(withoutStages)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingStages").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rejectsOverlappingStagesOrStagesOutsideTheStreamPeriod(boolean overlapping) throws Exception {
+        var start = LocalDate.now(ZoneId.systemDefault()).plusMonths(1);
+        var end = start.plusWeeks(8);
+        var first = new TrackingStage(start, start.plusWeeks(4));
+        var second = overlapping
+                ? new TrackingStage(first.endDate(), end)
+                : new TrackingStage(first.endDate().plusDays(1), end.plusDays(1));
+        var body = Map.of(
+                "name", "Invalid tracking schedule",
+                "startDate", start,
+                "endDate", end,
+                "ntiMarketIds", List.of(ntiMarketRepository.findAll().getFirst().getId()),
+                "trackingStages", List.of(first, second)
+        );
+
+        mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

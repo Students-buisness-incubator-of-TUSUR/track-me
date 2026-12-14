@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import net.trackme.backend.domain.TrackingStage;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -26,7 +28,6 @@ public record StreamUpdateDto(
     LocalDate endDate,
 
     @Schema(description = "Дата начала трека")
-    @NotNull(message = "Дата начала трека не может быть пустой")
     @Future(message = "Дата начала трека должна быть в будущем")
     LocalDate trackStartDate,
 
@@ -42,6 +43,8 @@ public record StreamUpdateDto(
     Boolean active,
 
     @Schema(description = "Количество встреч на команду в потоке")
-    Integer meetingsCount
+    Integer meetingsCount,
+    @Schema(description = "Этапы трекинга")
+    List<TrackingStage> trackingStages
 ) {
 }

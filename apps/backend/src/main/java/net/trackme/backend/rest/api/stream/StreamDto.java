@@ -3,6 +3,8 @@ package net.trackme.backend.rest.api.stream;
 import io.swagger.v3.oas.annotations.media.Schema;
 import net.trackme.backend.rest.api.dto.NTIMarketDto;
 
+import net.trackme.backend.domain.TrackingStage;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +32,8 @@ public record StreamDto(
     @Schema(description = "Идентификатор организации")
     UUID organizationId,
     @Schema(description = "Название организации")
-    String organizationName
+    String organizationName,
+    @Schema(description = "Этапы трекинга")
+    List<TrackingStage> trackingStages
 ) {
 }

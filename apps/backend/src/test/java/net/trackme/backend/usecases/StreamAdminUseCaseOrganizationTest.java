@@ -117,6 +117,6 @@ class StreamAdminUseCaseOrganizationTest {
   }
 
   private static StreamCreateDto createDto() {
-    return new StreamCreateDto("Поток", null, null, List.of(), null, null, null);
+    return new StreamCreateDto("Поток", null, null, List.of(), null, java.time.LocalDate.of(2027, 1, 1), null, null);
   }
 }

@@ -4,6 +4,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.backend.domain.Stream;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.domain.spec.StreamSpecification;
 import net.trackme.backend.mapping.StreamMapper;
 import net.trackme.backend.rest.api.stream.StreamCreateDto;
@@ -17,6 +18,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -45,6 +50,10 @@ public class StreamAdminUseCase {
     @Transactional
     public StreamDto createStream(StreamCreateDto streamCreateDto) {
         var streamEntity = streamMapper.mapFromDto(streamCreateDto);
+        if (streamCreateDto.trackingStages() != null || streamCreateDto.trackStartDate() == null) {
+            var stages = streamCreateDto.trackingStages();
+            applyTrackingStages(streamEntity, stages == null ? List.of() : stages);
+        }
         applyOrganization(streamEntity);
         var ntiMarkets = ntiMarketService.getNtiMarkets(streamCreateDto.ntiMarketIds());
         streamEntity.addNtiMarkets(ntiMarkets);
@@ -65,6 +74,9 @@ public class StreamAdminUseCase {
         organizationContext.checkOrganizationAccess(streamEntity.getOrganizationId());
 
         streamMapper.updateFromDto(updateDto, streamEntity);
+        if (streamEntity.getTrackingStages() != null) {
+            applyTrackingStages(streamEntity, streamEntity.getTrackingStages());
+        }
 
         var ntiMarkets = ntiMarketService.getNtiMarkets(updateDto.ntiMarketIds());
         streamEntity.updateNtiMarkets(ntiMarkets);
@@ -108,6 +120,32 @@ public class StreamAdminUseCase {
         validateStreamEntityFound(streamId, streamEntity);
         organizationContext.checkOrganizationAccess(streamEntity.getOrganizationId());
         return streamMapper.mapToDto(streamEntity);
+    }
+
+    private static void applyTrackingStages(Stream stream, List<TrackingStage> stages) {
+        var start = stream.getStartDate();
+        var end = stream.getEndDate();
+        if (start == null || end == null || start.isAfter(end)) {
+            throw new IllegalArgumentException("Укажите корректный период потока.");
+        }
+        var sorted = new ArrayList<>(stages);
+        for (var stage : sorted) {
+            if (stage == null || stage.startDate() == null || stage.endDate() == null
+                    || stage.startDate().isBefore(start) || stage.endDate().isAfter(end)
+                    || stage.startDate().isAfter(stage.endDate())) {
+                throw new IllegalArgumentException("Даты этапа трекинга должны быть в пределах периода потока.");
+            }
+        }
+        sorted.sort(Comparator.comparing(TrackingStage::startDate));
+        LocalDate previousEnd = null;
+        for (var stage : sorted) {
+            if (previousEnd != null && !stage.startDate().isAfter(previousEnd)) {
+                throw new IllegalArgumentException("Этапы трекинга не должны пересекаться.");
+            }
+            previousEnd = stage.endDate();
+        }
+        stream.setTrackingStages(sorted);
+        stream.setTrackStartDate(sorted.isEmpty() ? start : sorted.getFirst().startDate());
     }
 
     private void applyOrganization(Stream stream) {

@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: stream-tracking-stages
+      author: trackme
+      changes:
+        - addColumn:
+            tableName: stream
+            columns:
+              - column:
+                  name: tracking_stages
+                  type: jsonb
