@@ -1,21 +1,62 @@
 #!/bin/sh
-# Удаляет ротированные JSON-логи Docker старше заданного срока (по умолчанию 60 дней).
+# Удаляет только уже ротированные JSON-логи Docker (*-json.log.1, *.2, ...).
 #
-# Docker не умеет ротацию по возрасту: json-file поддерживает только max-size/max-file.
-# Поэтому размер активных логов ограничивается в compose (см. docs/logging.md),
-# а этот скрипт раз в сутки удаляет уже ротированные файлы, которым больше 60 дней.
+# Активный *-json.log не удаляется: в него пишет контейнер, а его размер
+# ограничивается через max-size/max-file в compose. Поэтому 60 дней — это
+# срок хранения ротированных файлов, а не гарантия возраста всех записей:
+# при малом объёме записи старше 60 дней могут оставаться в активном файле.
+#
+# Скрипт не трогает чужие контейнеры: он выбирает контейнеры только указанных
+# Compose-проектов по label com.docker.compose.project.
 #
 # Установка (от root):
 #   install -m 0755 docker/scripts/cleanup-docker-logs.sh /etc/cron.daily/trackme-docker-logs
 #
-# Срок можно переопределить переменной окружения LOG_RETENTION_DAYS.
+# Переменные:
+#   LOG_RETENTION_DAYS       срок хранения ротированных файлов (по умолчанию 60)
+#   TRACKME_COMPOSE_PROJECTS проекты через пробел (по умолчанию track-me-dev track-me-prod)
+#   DRY_RUN=1                только показать файлы, ничего не удалять
 
 set -eu
 
 RETENTION_DAYS="${LOG_RETENTION_DAYS:-60}"
+PROJECTS="${TRACKME_COMPOSE_PROJECTS:-track-me-dev track-me-prod}"
+DRY_RUN="${DRY_RUN:-0}"
 
-find /var/lib/docker/containers \
-  -type f \
-  -name '*-json.log.*' \
-  -mtime +"${RETENTION_DAYS}" \
-  -delete
+case "${RETENTION_DAYS}" in
+  ''|*[!0-9]*)
+    echo "LOG_RETENTION_DAYS must be a non-negative integer" >&2
+    exit 2
+    ;;
+esac
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "docker CLI is not available" >&2
+  exit 1
+fi
+
+found_containers=0
+
+for project in ${PROJECTS}; do
+  ids=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=${project}")
+  for id in ${ids}; do
+    found_containers=1
+    log_dir="/var/lib/docker/containers/${id}"
+    if [ ! -d "${log_dir}" ]; then
+      echo "log directory not found for container ${id}" >&2
+      exit 1
+    fi
+    if [ "${DRY_RUN}" = "1" ]; then
+      find "${log_dir}" -maxdepth 1 -type f -name '*-json.log.*' \
+        -mtime +"${RETENTION_DAYS}" -print
+    else
+      find "${log_dir}" -maxdepth 1 -type f -name '*-json.log.*' \
+        -mtime +"${RETENTION_DAYS}" -print -delete
+    fi
+  done
+done
+
+if [ "${found_containers}" -eq 0 ]; then
+  echo "No containers found for projects: ${PROJECTS}" >&2
+  exit 1
+fi
