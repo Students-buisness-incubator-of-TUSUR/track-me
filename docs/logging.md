@@ -73,11 +73,33 @@ sudo DRY_RUN=1 /etc/cron.daily/trackme-docker-logs
 sudo /etc/cron.daily/trackme-docker-logs
 ```
 
-Срок хранения можно изменить:
+### Постоянная настройка cron
+
+Чтобы параметры действовали при **каждом** ежедневном запуске, создайте конфиг:
+
+```bash
+sudo tee /etc/trackme-docker-logs.conf >/dev/null <<'EOF'
+LOG_RETENTION_DAYS=90
+TRACKME_COMPOSE_PROJECTS="track-me-dev track-me-prod"
+EOF
+
+sudo chown root:root /etc/trackme-docker-logs.conf
+sudo chmod 0644 /etc/trackme-docker-logs.conf
+```
+
+Скрипт читает этот файл при каждом запуске. Переменные, переданные вручную,
+имеют приоритет над конфигом.
+
+### Разовый запуск
+
+Команда ниже меняет срок хранения только на **один текущий запуск** и не
+сохраняет его для cron:
 
 ```bash
 sudo LOG_RETENTION_DAYS=90 /etc/cron.daily/trackme-docker-logs
 ```
+
+Постоянно менять параметры нужно через `/etc/trackme-docker-logs.conf`.
 
 Если cron запускается не от root, Docker CLI должен быть доступен этому
 пользователю, а каталог `/var/lib/docker/containers` — доступен для чтения/записи.
