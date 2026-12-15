@@ -50,6 +50,52 @@ class YandexAuthorizationResolverTest {
     }
 
     @Test
+    void keepsRequestOriginForDirectProviderLogin() {
+        var trackMe = ClientRegistration.withRegistrationId("track-me-client")
+                .clientId("track-me-client").clientSecret("test")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+                .authorizationUri("https://sso.example.org/oauth2/authorize")
+                .tokenUri("https://sso.example.org/oauth2/token").scope("openid", "profile").build();
+        var google = ClientRegistration.withRegistrationId("google")
+                .clientId("google-client").clientSecret("test")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+                .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
+                .tokenUri("https://oauth2.googleapis.com/token").scope("email", "profile").build();
+        var yandex = ClientRegistration.withRegistrationId("yandex")
+                .clientId("yandex-client").clientSecret("test")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+                .authorizationUri("https://oauth.yandex.ru/authorize")
+                .tokenUri("https://oauth.yandex.ru/token").scope("login:email").build();
+        var resolver = new CustomAuthorizationRequestResolver(
+                new InMemoryReactiveClientRegistrationRepository(trackMe, google, yandex),
+                false, false, "https://trackme.example");
+
+        var googleExchange = MockServerWebExchange.from(MockServerHttpRequest.get(
+                "https://api.example.org/oauth2/authorization/google"));
+        var googleRequest = resolver.resolve(googleExchange).block();
+        assertNotNull(googleRequest);
+        assertEquals("https://api.example.org/login/oauth2/code/google",
+                googleRequest.getRedirectUri());
+
+        var yandexExchange = MockServerWebExchange.from(MockServerHttpRequest.get(
+                "https://api.example.org/oauth2/authorization/yandex"));
+        var yandexRequest = resolver.resolve(yandexExchange).block();
+        assertNotNull(yandexRequest);
+        assertEquals("https://api.example.org/login/oauth2/code/yandex",
+                yandexRequest.getRedirectUri());
+
+        var ssoExchange = MockServerWebExchange.from(MockServerHttpRequest.get(
+                "https://api.example.org/oauth2/authorization/track-me-client"));
+        var ssoRequest = resolver.resolve(ssoExchange).block();
+        assertNotNull(ssoRequest);
+        assertEquals("https://trackme.example/login/oauth2/code/track-me-client",
+                ssoRequest.getRedirectUri());
+    }
+
+    @Test
     void preservesDirectLocalLoopbackOriginForSessionCookie() {
         var client = ClientRegistration.withRegistrationId("track-me-client")
                 .clientId("track-me-client").clientSecret("test")

@@ -14,6 +14,7 @@ import reactor.core.publisher.Mono;
 public class CustomAuthorizationRequestResolver implements ServerOAuth2AuthorizationRequestResolver {
 
     private static final String YANDEX = "yandex";
+    private static final String TRACK_ME_CLIENT = "track-me-client";
     static final String SESSION_KEY = "post_login_redirect_uri";
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "::1", "[::1]");
 
@@ -63,7 +64,7 @@ public class CustomAuthorizationRequestResolver implements ServerOAuth2Authoriza
     public Mono<OAuth2AuthorizationRequest> resolve(ServerWebExchange exchange, String clientRegistrationId) {
         if ((yandexSsoEnabled && YANDEX.equals(clientRegistrationId))
                 || (googleSsoEnabled && "google".equals(clientRegistrationId))) {
-            return delegate.resolve(exchange, "track-me-client")
+            return delegate.resolve(exchange, TRACK_ME_CLIENT)
                     .map(request -> OAuth2AuthorizationRequest.from(request)
                             .additionalParameters(parameters -> parameters.put("login_hint", clientRegistrationId))
                             .build())
@@ -77,7 +78,11 @@ public class CustomAuthorizationRequestResolver implements ServerOAuth2Authoriza
 
     private OAuth2AuthorizationRequest adjustRedirectUri(
             ServerWebExchange exchange, OAuth2AuthorizationRequest request) {
-        if (backendOrigin == null || isLoopbackHost(exchange.getRequest().getURI().getHost())) {
+        // Only the SSO client callback must match BACKEND_URI (the redirect URI registered in SSO).
+        // Direct Google/Yandex registrations must stay on the origin that owns the login session cookie.
+        if (backendOrigin == null
+                || isLoopbackHost(exchange.getRequest().getURI().getHost())
+                || !TRACK_ME_CLIENT.equals(request.getAttribute(OAuth2ParameterNames.REGISTRATION_ID))) {
             return request;
         }
         String path = URI.create(request.getRedirectUri()).getRawPath();
