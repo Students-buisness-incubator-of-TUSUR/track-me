@@ -79,13 +79,10 @@ jobs:
             DEV_API_URI="https://api.trackme.test.startup-poligon.com"
             DEV_SSO_URI="https://sso.trackme.test.startup-poligon.com"
 
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-
-            touch .env
-            chmod 600 .env
-            backup="$(mktemp .env.backup.XXXXXX)"
-            chmod 600 "$backup"
-            cp -p .env "$backup"
+            backup=""
+            snapshot_dir=""
+            deployment_active=false
+            deploy_verified=false
 
             update_env() {
               local tmp key value assignment
@@ -111,16 +108,72 @@ jobs:
               grep -E "^$1=" .env | tail -n 1 | cut -d= -f2-
             }
 
+            compose_service_image() {
+              local service="$1" image=""
+              if command -v python3 >/dev/null 2>&1; then
+                image="$(docker compose config --format json 2>/dev/null \
+                  | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service" \
+                    2>/dev/null || true)"
+              fi
+              if [ -z "$image" ]; then
+                image="$(docker compose config 2>/dev/null | awk -v svc="  $service:" '
+                  $0 == svc { found=1; next }
+                  found && /^  [^ ]/ { exit }
+                  found && /^[[:space:]]+image:/ {
+                    sub(/^[^:]*:[[:space:]]*/, "");
+                    gsub(/^"|"$/, "");
+                    print;
+                    exit
+                  }
+                ' || true)"
+              fi
+              printf '%s' "$image"
+            }
+
             image_has_same_origin_proxy() {
               docker run --rm --entrypoint cat "$1" /etc/nginx/conf.d/default.conf 2>/dev/null \
                 | grep -q 'trackme-client-gateway'
+            }
+
+            snapshot_running_images() {
+              local cid service image_id image_ref
+              for cid in $(docker compose ps -aq 2>/dev/null || true); do
+                [ -n "$cid" ] || continue
+                service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$cid" 2>/dev/null || true)"
+                [ -n "$service" ] || continue
+                image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
+                image_ref="$(docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
+                if [ -n "$image_id" ] && [ -n "$image_ref" ]; then
+                  printf '%s\n%s\n' "$image_id" "$image_ref" > "$snapshot_dir/$service"
+                fi
+              done
+            }
+
+            restore_running_images() {
+              local file image_id image_ref
+              [ -n "${snapshot_dir:-}" ] && [ -d "$snapshot_dir" ] || return 0
+              for file in "$snapshot_dir"/*; do
+                [ -f "$file" ] || continue
+                image_id="$(sed -n '1p' "$file")"
+                image_ref="$(sed -n '2p' "$file")"
+                case "$image_ref" in
+                  ""|sha256:*|*@*) continue ;;
+                esac
+                [ -n "$image_id" ] || continue
+                if docker image inspect "$image_id" >/dev/null 2>&1; then
+                  docker tag "$image_id" "$image_ref" >/dev/null
+                else
+                  echo "::warning::Old image $image_id for $image_ref is missing; cannot restore" >&2
+                fi
+              done
             }
 
             verify_public_once() {
               local site="$DEV_SITE_URI"
               local api="$DEV_API_URI"
               local sso="$DEV_SSO_URI"
-              local backend_uri frontend_uri base csrf_body ctype oauth_headers code location sso_code discovery
+              local backend_uri frontend_uri base csrf_body ctype oauth_headers code location \
+                sso_code callback_headers callback_code callback_location discovery
               backend_uri="$(env_value BACKEND_URI)"
               frontend_uri="$(env_value REACT_APP_BACKEND_URI)"
               if [ "$backend_uri" = "$site" ] && [ "$frontend_uri" = "$site" ]; then
@@ -132,10 +185,10 @@ jobs:
                 return 1
               fi
 
-              curl -fsS --max-time 10 "$site/" > /dev/null || return 1
+              curl -fsS --max-time 5 "$site/" > /dev/null || return 1
 
               csrf_body="$(mktemp)"
-              ctype="$(curl -fsS --max-time 10 -o "$csrf_body" -w '%{content_type}' "$base/csrf" 2>/dev/null || true)"
+              ctype="$(curl -fsS --max-time 5 -o "$csrf_body" -w '%{content_type}' "$base/csrf" 2>/dev/null || true)"
               case "$ctype" in
                 application/json*) ;;
                 *) rm -f "$csrf_body"; return 1 ;;
@@ -149,7 +202,7 @@ jobs:
 
               # Public OAuth start must redirect to SSO and use the configured callback origin.
               oauth_headers="$(mktemp)"
-              code="$(curl -sS --max-time 10 -D "$oauth_headers" -o /dev/null -w '%{http_code}' \
+              code="$(curl -sS --max-time 5 -D "$oauth_headers" -o /dev/null -w '%{http_code}' \
                 "$base/oauth2/authorization/track-me-client" || true)"
               if [ "$code" != "302" ]; then
                 rm -f "$oauth_headers"
@@ -167,29 +220,96 @@ jobs:
                 *) return 1 ;;
               esac
               # SSO must accept this client/redirect_uri (invalid callback returns 400).
-              sso_code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$location" || true)"
+              sso_code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$location" || true)"
               case "$sso_code" in
                 200|302) ;;
                 *) return 1 ;;
               esac
 
-              discovery="$(curl -fsS --max-time 10 "$sso/.well-known/openid-configuration" || true)"
+              # Probe the public return path: proxy must forward /login to gateway,
+              # not serve the SPA index.html. Invalid state yields a gateway 302 (/login?error).
+              callback_headers="$(mktemp)"
+              callback_code="$(curl -sS --max-time 5 -D "$callback_headers" -o /dev/null -w '%{http_code}' \
+                "$base/login/oauth2/code/track-me-client?code=probe&state=probe" || true)"
+              callback_location="$(tr -d '\r' < "$callback_headers" \
+                | awk 'tolower($1)=="location:" {sub(/^[^:]*:[[:space:]]*/,""); print; exit}')"
+              rm -f "$callback_headers"
+              if [ "$callback_code" != "302" ] || [ -z "$callback_location" ]; then
+                return 1
+              fi
+
+              discovery="$(curl -fsS --max-time 5 "$sso/.well-known/openid-configuration" || true)"
               printf '%s' "$discovery" | grep -Fq "\"issuer\":\"$sso\"" || return 1
               return 0
             }
 
             verify_public() {
-              local i
-              for i in $(seq 1 24); do
+              local timeout="${1:-180}"
+              local deadline remaining
+              deadline=$(( $(date +%s) + timeout ))
+              while :; do
                 if verify_public_once; then
                   echo "Public site and OAuth flow are healthy ($(env_value REACT_APP_BACKEND_URI))"
                   return 0
                 fi
-                echo "Waiting for public TrackMe endpoint... ($i/24)"
-                sleep 5
+                remaining=$(( deadline - $(date +%s) ))
+                if [ "$remaining" -le 0 ]; then
+                  echo "Public verification timed out after ${timeout}s" >&2
+                  return 1
+                fi
+                if [ "$remaining" -lt 5 ]; then
+                  sleep "$remaining"
+                else
+                  sleep 5
+                fi
               done
-              return 1
             }
+
+            cleanup() {
+              local status=$?
+              trap - EXIT INT TERM HUP
+              trap '' INT TERM HUP
+              set +e
+              set +u
+              if [ "${deploy_verified:-false}" != true ] && [ "${deployment_active:-false}" = true ]; then
+                echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
+                docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
+                restore_running_images
+                if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
+                  cp -p "$backup" .env || echo "::error::Could not restore .env from $backup" >&2
+                fi
+                if timeout 120 docker compose up -d; then
+                  if verify_public 45; then
+                    echo "Previous configuration restored and verified" >&2
+                    rm -f "$backup"
+                    rm -rf "$snapshot_dir"
+                  else
+                    echo "::error::Previous configuration restored, but its public check failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                  fi
+                else
+                  echo "::error::Rollback compose up failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                  docker compose ps >&2 || true
+                fi
+              fi
+              exit "$status"
+            }
+
+            trap cleanup EXIT
+            trap 'exit 129' HUP
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+            touch .env
+            chmod 600 .env
+            backup="$(mktemp .env.backup.XXXXXX)"
+            chmod 600 "$backup"
+            cp -p .env "$backup"
+            snapshot_dir="$(mktemp -d .images.XXXXXX)"
+            chmod 700 "$snapshot_dir"
+            snapshot_running_images
+            deployment_active=true
 
             update_env \
               IMAGE_REPO="$IMAGE_REPO" \
@@ -204,40 +324,41 @@ jobs:
 
             docker compose pull
 
-            frontend_image="$(env_value FRONTEND_IMAGE)"
+            frontend_image="$(compose_service_image trackme-frontend)"
+            sso_image="$(compose_service_image trackme-sso)"
             if [ -z "$frontend_image" ]; then
-              echo "FRONTEND_IMAGE не задан в .env" >&2
+              echo "Не удалось определить image сервиса trackme-frontend из docker compose config" >&2
               exit 1
             fi
+            frontend_supports_same_origin=false
             if image_has_same_origin_proxy "$frontend_image"; then
+              frontend_supports_same_origin=true
+            fi
+            sso_supports_runtime_config=false
+            if [ -n "$sso_image" ]; then
+              sso_runtime_label="$(docker image inspect \
+                --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' \
+                "$sso_image" 2>/dev/null || true)"
+              if [ "$sso_runtime_label" = "true" ]; then
+                sso_supports_runtime_config=true
+              fi
+            fi
+            if [ "$frontend_supports_same_origin" = true ] && [ "$sso_supports_runtime_config" = true ]; then
               target_uri="$DEV_SITE_URI"
             else
-              # Keep a compatible pair for images without the same-origin proxy.
+              # Keep a compatible pair for mixed deployments with an old frontend or SSO image.
               target_uri="$DEV_API_URI"
-              echo "::warning::Frontend image не содержит same-origin proxy; используем API на $DEV_API_URI"
+              echo "::warning::Не все образы поддерживают same-origin (frontend proxy=$frontend_supports_same_origin, SSO runtime config=$sso_supports_runtime_config); используем API на $DEV_API_URI"
             fi
             update_env REACT_APP_BACKEND_URI="$target_uri" BACKEND_URI="$target_uri"
 
-            if ! docker compose up -d; then
-              echo "::error::docker compose up failed; restoring previous .env and containers" >&2
-              cp -p "$backup" .env
-              docker compose up -d || true
-              docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
-              rm -f "$backup"
-              exit 1
-            fi
+            docker compose up -d
+            verify_public 180
 
-            if ! verify_public; then
-              echo "::error::Public healthcheck failed; restoring previous .env and containers" >&2
-              cp -p "$backup" .env
-              docker compose up -d || true
-              docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
-              rm -f "$backup"
-              exit 1
-            fi
-
+            deploy_verified=true
             rm -f "$backup"
-            docker image prune -f
+            rm -rf "$snapshot_dir"
+            docker image prune -f || true
 
       - name: Healthcheck (local services)
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
