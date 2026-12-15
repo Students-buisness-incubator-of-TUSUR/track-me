@@ -8,9 +8,9 @@
 #   docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
 #
 # Внешний доступ — через host-nginx на сервере (TLS, конфиг docker/nginx/host/trackme-prod.conf):
-#   trackme.startup-poligon.com     → 127.0.0.1:13000 (frontend)
-#   api.trackme.startup-poligon.com → 127.0.0.1:18081 (gateway)
-#   sso.trackme.startup-poligon.com → 127.0.0.1:19000 (sso)
+#   trackme.startup-poligon.com     → 127.0.0.1:13000 (frontend; сам проксирует /backend /meeting /sso /oauth2 /login /logout /csrf /session в gateway)
+#   api.trackme.startup-poligon.com → 127.0.0.1:18081 (gateway, совместимый прямой алиас)
+#   sso.trackme.startup-poligon.com → 127.0.0.1:19000 (sso; OIDC issuer и страница входа)
 #
 # Изоляция от dev на том же хосте:
 #   * отдельный project name (-p track-me-prod) → свои сети и volume'ы;

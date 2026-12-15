@@ -1,0 +1,69 @@
+# Работа TrackMe через VPN
+
+## Что было причиной сбоев
+
+- Фронтенд, API и SSO жили на разных поддоменах (`trackme.`, `api.trackme.`, `sso.trackme.`).
+  За VPN-расширениями/прокси и строгими фильтрами браузера это давало лишние DNS-зависимости,
+  CORS-preflight, кросс-доменные cookie и блокировку части запросов.
+- Шрифты Montserrat и Mulish подключались с `fonts.googleapis.com`, а форма обратной связи
+  отправлялась во внешний `formspree.io`. При недоступности этих доменов через VPN страница
+  могла зависать или выглядеть/работать некорректно.
+
+## Что изменено
+
+1. **Единый origin для SPA и API.** Frontend-nginx проксирует `/backend`, `/meeting`, `/sso`,
+   `/oauth2`, `/login`, `/logout`, `/csrf` и `/session` в `trackme-client-gateway` внутри
+   compose-сети. В `.env.prod.example` (и в `.env` на стендах) задаётся:
+   ```dotenv
+   REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com
+   BACKEND_URI=https://trackme.startup-poligon.com
+   SESSION_COOKIE_DOMAIN=
+   ```
+   Для dev — `https://trackme.test.startup-poligon.com` в обеих переменных.
+   Cookie сессии становится host-only на основном домене, CORS для XHR больше не участвует.
+2. **Шрифты лежат в образах** фронтенда и SSO (`src/fonts/*.woff2`,
+   `services/trackme-sso/frontend/src/assets/fonts/*.woff2`), внешние `@import` удалены.
+3. `api.trackme…` остаётся техническим алиасом gateway (для healthcheck/отладки), но браузеру
+   он больше не нужен.
+
+## Какие домены разрешить в VPN
+
+Для обычного входа по логину/паролю и работы сервиса достаточно двух имён:
+
+- `trackme.startup-poligon.com` — сайт, API, OAuth-callback;
+- `sso.trackme.startup-poligon.com` — страница входа SSO (OIDC issuer).
+
+Для входа через Google/Яндекс также нужны домены провайдеров
+(`accounts.google.com`, `oauth.yandex.ru`, `login.yandex.ru` и их CDN), если VPN их не пропускает.
+
+Для dev:
+
+- `trackme.test.startup-poligon.com`;
+- `sso.trackme.test.startup-poligon.com`.
+
+Если VPN работает в режиме allowlist/split tunneling, добавьте эти домены и IP сервера
+(`88.204.74.230`, порты 80/443). Если VPN блокирует сам основной домен — это ограничение
+VPN-провайдера/корпоративной политики, его нужно ослабить на стороне VPN.
+
+## Проверка после выкатки
+
+```bash
+# Главная и API на одном origin
+curl -sf https://trackme.startup-poligon.com/ > /dev/null
+curl -sf https://trackme.startup-poligon.com/csrf
+curl -sf https://sso.trackme.startup-poligon.com/.well-known/openid-configuration
+```
+
+В браузере с включённым VPN (Chrome и Яндекс.Браузер):
+
+1. Открыть `https://trackme.startup-poligon.com`, войти.
+2. Создать команду, заполнить описание, сохранить.
+3. Запланировать встречу и открыть её карточку.
+
+Порядок выкатки: сначала новый образ `track-me-frontend` (проксирование API обратно совместимо),
+затем обновить `.env` стенда (`REACT_APP_BACKEND_URI`, `BACKEND_URI` на основной домен,
+перезапустить gateway/SSO/backend/meeting) и добавить новый redirect URI
+`https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` в OAuth-приложения.
+На dev оба workflow (`track-me-frontend/deploy-dev.yml` и `track-me/deploy-dev.yml`) делают это
+автоматически и безопасно в любом порядке мерджа: same-origin включается только после проверки,
+что запущенный frontend-образ отвечает JSON на `/csrf`.
