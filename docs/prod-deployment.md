@@ -77,22 +77,32 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
    менялся фронтенд) — workflow монорепо не трогает `FRONTEND_IMAGE`.
 4. Подтвердить апрув в `production`.
 
-**Откат после перехода на same-origin.** Проверьте, есть ли в образе фронтенда выбранного
-релиза nginx-прокси `/backend`…`/session` (в конфиге образа есть `trackme-client-gateway`):
+**Откат после перехода на same-origin.** Same-origin на основном домене поддерживается только
+парой образов: фронтенд с nginx-прокси `/backend`…`/session` **и** SSO с runtime-конфигом
+`net.trackme.sso.runtime-config=true` (кнопки Яндекса берут gateway из `BACKEND_URI`). Проверьте оба:
 
-- Если **есть** — после отката обоих репозиториев оставьте
+```bash
+docker run --rm --entrypoint cat "$FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf \
+  | grep -q trackme-client-gateway && echo frontend-proxy-ok
+docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' "$SSO_IMAGE"
+```
+
+- Если **оба признака есть** — после отката обоих репозиториев оставьте
   `REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com` и
   `BACKEND_URI=https://trackme.startup-poligon.com`, перезапустите compose целиком
   (не только `trackme-frontend`).
-- Если **нет** (релиз до same-origin) — верните согласованную пару в `~/track-me-prod/.env`:
+- Если **хотя бы одного нет** (старый релиз фронтенда или SSO) — верните согласованную пару
+  в `~/track-me-prod/.env`:
   ```dotenv
   REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
   BACKEND_URI=https://api.trackme.startup-poligon.com
   ```
   затем перезапустите весь compose-проект (`compose up -d`), чтобы gateway/SSO/backend/meeting
-  перечитали `BACKEND_URI` и callback снова стал `api.trackme…`. Проверьте, что в OAuth-приложениях
-  остались callback-URI для выбранной схемы (для старого релиза — `api.`-gateway и при необходимости
-  `sso.`-callback; не удаляйте их до завершения возможного отката).
+  перечитали `BACKEND_URI` и callback снова стал `api.trackme…`. Старый SSO без runtime-конфига
+  открывает Яндекс через `api.`; при `BACKEND_URI` на основном домене его callback не совпал бы
+  с зарегистрированным в SSO. Проверьте, что в OAuth-приложениях остались callback-URI для
+  выбранной схемы (для старого релиза — `api.`-gateway и при необходимости `sso.`-callback;
+  не удаляйте их до завершения возможного отката).
 
 Проверка после отката: `https://trackme.startup-poligon.com/` открывается, вход по логину/паролю
 и Google/Yandex завершается, `/csrf` отвечает JSON на ожидаемом origin (`trackme.` для same-origin
@@ -181,9 +191,13 @@ dcp logs -f trackme-sso
 
 - Контейнеры ходят к issuer `https://sso.trackme.startup-poligon.com` через публичный DNS и host-nginx (так же работает
   dev с `sso.trackme.test…`).
-- Порядок выкатки same-origin: сначала образ фронтенда с проксированием API (обратно совместим
-  со старым `REACT_APP_BACKEND_URI`), затем обновить `.env` (`REACT_APP_BACKEND_URI`/`BACKEND_URI`
-  на основной домен) и перезапустить сервисы. В OAuth-приложениях нужны SSO-callback
+- Порядок выкатки same-origin: можно сначала выкатить новый образ фронтенда, оставив в `.env`
+  совместимую пару `api.trackme…` (она работает со старым SSO), затем выкатить релиз монорепо
+  с новым SSO/gateway/backend и только после проверки **обоих** признаков (nginx-прокси во
+  фронтенде и `net.trackme.sso.runtime-config=true` у SSO) переключить
+  `REACT_APP_BACKEND_URI`/`BACKEND_URI` на основной домен и перезапустить compose. Пока хотя бы
+  один образ старый, оставляйте `api.trackme…` — иначе кнопки Яндекса и callback SSO разойдутся.
+  В OAuth-приложениях нужны SSO-callback
   `https://sso.trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` (или значения
   `GOOGLE_REDIRECT_URI`/`YANDEX_REDIRECT_URI`), а для прямого входа через gateway — также
   `https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}.

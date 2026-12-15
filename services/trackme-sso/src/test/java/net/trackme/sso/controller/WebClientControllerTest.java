@@ -28,4 +28,11 @@ class WebClientControllerTest {
         + "\"https://trackme.example/\\\";\\u003C/script\\u003E\" };",
         controller.clientConfig().getBody());
   }
+
+  @Test
+  void returnsEmptyRuntimeGatewayWhenBackendUriIsMissing() {
+    var controller = new WebClientController("");
+    assertEquals("window._env_ = { REACT_APP_CLIENT_GATEWAY_URI: \"\" };",
+        controller.clientConfig().getBody());
+  }
 }

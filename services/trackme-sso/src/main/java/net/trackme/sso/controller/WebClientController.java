@@ -17,8 +17,7 @@ public class WebClientController {
 
   private final String clientGatewayUri;
 
-  public WebClientController(
-      @Value("${BACKEND_URI:http://localhost:8081}") String clientGatewayUri) {
+  public WebClientController(@Value("${BACKEND_URI:}") String clientGatewayUri) {
     this.clientGatewayUri = StringUtils.trimTrailingCharacter(clientGatewayUri, '/');
   }
 

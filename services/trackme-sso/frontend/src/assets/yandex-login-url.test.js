@@ -14,20 +14,21 @@ afterEach(() => {
 
 test('uses runtime gateway config injected by SSO backend', () => {
     setLocation({protocol: 'https:', hostname: 'sso.trackme.test.startup-poligon.com'});
-    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: 'https://api.trackme.test.startup-poligon.com/'};
-    expect(yandexLoginUrl()).toBe('https://api.trackme.test.startup-poligon.com/oauth2/authorization/yandex');
+    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: 'https://trackme.test.startup-poligon.com/'};
+    expect(yandexLoginUrl()).toBe('https://trackme.test.startup-poligon.com/oauth2/authorization/yandex');
 });
 
-test('uses explicit build-time gateway override', () => {
+test('prefers explicit build-time gateway override over runtime config', () => {
     process.env.REACT_APP_CLIENT_GATEWAY_URI = 'https://gateway.example/';
+    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: 'https://runtime.example'};
     expect(yandexLoginUrl()).toBe('https://gateway.example/oauth2/authorization/yandex');
 });
 
 test.each([
-    ['https:', 'sso.trackme.startup-poligon.com', 'https://trackme.startup-poligon.com/oauth2/authorization/yandex'],
-    ['https:', 'sso.trackme.test.startup-poligon.com', 'https://trackme.test.startup-poligon.com/oauth2/authorization/yandex'],
+    ['https:', 'sso.trackme.startup-poligon.com', 'https://api.trackme.startup-poligon.com/oauth2/authorization/yandex'],
+    ['https:', 'sso.trackme.test.startup-poligon.com', 'https://api.trackme.test.startup-poligon.com/oauth2/authorization/yandex'],
     ['http:', 'localhost', 'http://localhost:8081/oauth2/authorization/yandex'],
-])('falls back to the main domain for %s//%s when runtime config is unavailable', (protocol, hostname, expected) => {
+])('falls back to the legacy api gateway for %s//%s when runtime config is unavailable', (protocol, hostname, expected) => {
     setLocation({protocol, hostname});
     expect(yandexLoginUrl()).toBe(expected);
 });

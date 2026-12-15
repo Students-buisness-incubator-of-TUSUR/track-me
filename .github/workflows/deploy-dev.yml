@@ -136,15 +136,28 @@ jobs:
             }
 
             snapshot_running_images() {
-              local cid service image_id image_ref
-              for cid in $(docker compose ps -aq 2>/dev/null || true); do
+              local containers cid service image_id image_ref
+              containers="$(docker compose ps -aq)" || {
+                echo "::error::Could not list containers for the image snapshot" >&2
+                return 1
+              }
+              for cid in $containers; do
                 [ -n "$cid" ] || continue
-                service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$cid" 2>/dev/null || true)"
+                service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$cid")" || {
+                  echo "::error::Could not inspect container $cid during snapshot" >&2
+                  return 1
+                }
                 [ -n "$service" ] || continue
-                image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
-                image_ref="$(docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
+                image_id="$(docker inspect --format '{{.Image}}' "$cid")" || {
+                  echo "::error::Could not read image ID for container $cid" >&2
+                  return 1
+                }
+                image_ref="$(docker inspect --format '{{.Config.Image}}' "$cid")" || {
+                  echo "::error::Could not read image ref for container $cid" >&2
+                  return 1
+                }
                 if [ -n "$image_id" ] && [ -n "$image_ref" ]; then
-                  printf '%s\n%s\n' "$image_id" "$image_ref" > "$snapshot_dir/$service"
+                  printf '%s\n%s\n' "$image_id" "$image_ref" > "$snapshot_dir/$service" || return 1
                 fi
               done
             }
@@ -265,30 +278,50 @@ jobs:
               done
             }
 
+            wait_local() {
+              local name="$1" url="$2" service="$3" i
+              for i in $(seq 1 24); do
+                if curl -sf --max-time 5 "$url" > /dev/null; then
+                  echo "$name is up"
+                  return 0
+                fi
+                echo "Waiting for $name... ($i/24)"
+                sleep 5
+              done
+              echo "$name failed healthcheck" >&2
+              docker compose logs --tail=50 "$service" >&2 || true
+              return 1
+            }
+
             cleanup() {
               local status=$?
               trap - EXIT INT TERM HUP
               trap '' INT TERM HUP
               set +e
               set +u
-              if [ "${deploy_verified:-false}" != true ] && [ "${deployment_active:-false}" = true ]; then
-                echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
-                docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
-                restore_running_images
-                if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
-                  cp -p "$backup" .env || echo "::error::Could not restore .env from $backup" >&2
-                fi
-                if timeout 120 docker compose up -d; then
-                  if verify_public 45; then
-                    echo "Previous configuration restored and verified" >&2
-                    rm -f "$backup"
-                    rm -rf "$snapshot_dir"
+              if [ "${deploy_verified:-false}" != true ]; then
+                if [ "${deployment_active:-false}" = true ]; then
+                  echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
+                  docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
+                  restore_running_images
+                  if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
+                    cp -p "$backup" .env || echo "::error::Could not restore .env from $backup" >&2
+                  fi
+                  if timeout 120 docker compose up -d; then
+                    if verify_public 45; then
+                      echo "Previous configuration restored and verified" >&2
+                      rm -f "$backup"
+                      rm -rf "$snapshot_dir"
+                    else
+                      echo "::error::Previous configuration restored, but its public check failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                    fi
                   else
-                    echo "::error::Previous configuration restored, but its public check failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                    echo "::error::Rollback compose up failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                    docker compose ps >&2 || true
                   fi
                 else
-                  echo "::error::Rollback compose up failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
-                  docker compose ps >&2 || true
+                  [ -n "${backup:-}" ] && rm -f "$backup"
+                  [ -n "${snapshot_dir:-}" ] && rm -rf "$snapshot_dir"
                 fi
               fi
               exit "$status"
@@ -308,7 +341,7 @@ jobs:
             cp -p .env "$backup"
             snapshot_dir="$(mktemp -d .images.XXXXXX)"
             chmod 700 "$snapshot_dir"
-            snapshot_running_images
+            snapshot_running_images || exit 1
             deployment_active=true
 
             update_env \
@@ -354,37 +387,11 @@ jobs:
 
             docker compose up -d
             verify_public 180
+            wait_local backend http://localhost:8080/actuator/health trackme-backend
+            wait_local sso http://localhost:9000/actuator/health trackme-sso
+            wait_local gateway http://localhost:8081/actuator/health trackme-client-gateway
 
             deploy_verified=true
             rm -f "$backup"
             rm -rf "$snapshot_dir"
             docker image prune -f || true
-
-      - name: Healthcheck (local services)
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
-        with:
-          host: ${{ secrets.SBI_SSH_HOST }}
-          username: ${{ secrets.SBI_SSH_USERNAME }}
-          key: ${{ secrets.SBI_SSH_PRIVATE_KEY }}
-          proxy_host: bastion.tusur.ru
-          proxy_username: ${{ secrets.SBI_SSH_USERNAME }}
-          proxy_key: ${{ secrets.SBI_SSH_PRIVATE_KEY }}
-          script: |
-            set -e
-            cd "$HOME/track-me-dev"
-            check() {
-              for i in $(seq 1 24); do
-                if curl -sf "$2" > /dev/null; then
-                  echo "$1 is up"
-                  return 0
-                fi
-                echo "Waiting for $1... ($i/24)"
-                sleep 5
-              done
-              echo "$1 failed healthcheck" >&2
-              docker compose logs --tail=50 "$3" >&2 || true
-              return 1
-            }
-            check backend http://localhost:8080/actuator/health trackme-backend
-            check sso http://localhost:9000/actuator/health trackme-sso
-            check gateway http://localhost:8081/actuator/health trackme-client-gateway

@@ -70,7 +70,10 @@ curl -sf https://sso.trackme.startup-poligon.com/.well-known/openid-configuratio
 `GOOGLE_REDIRECT_URI`/`YANDEX_REDIRECT_URI`, если они переопределены); для прямого входа через
 gateway — также `https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}`.
 На dev оба workflow (`track-me-frontend/deploy-dev.yml` и `track-me/deploy-dev.yml`) делают это
-автоматически: проверяют образ фронтенда на наличие same-origin прокси, атомарно записывают
-согласованную пару URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут,
-CSRF и OAuth-редирект по основному домену (или совместимый `api.`-режим для старого образа).
-При ошибке публичной проверки workflow возвращает прежний `.env` и перезапускает контейнеры.
+автоматически: проверяют образ фронтенда на наличие same-origin прокси и SSO на поддержку
+runtime-конфига (`net.trackme.sso.runtime-config=true`), атомарно записывают согласованную пару
+URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут, CSRF, OAuth-редирект
+и возврат через `/login/oauth2/code/track-me-client` по основному домену (или совместимый
+`api.`-режим для старой пары образов). При ошибке публичной или локальной проверки workflow
+возвращает прежний `.env` и образы и перезапускает контейнеры, сохраняя снимок до завершения
+обеих проверок.
