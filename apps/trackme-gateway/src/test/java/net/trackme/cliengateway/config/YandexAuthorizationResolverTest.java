@@ -115,6 +115,57 @@ class YandexAuthorizationResolverTest {
     }
 
     @Test
+    void supportsLegacyConstructorsAndExplicitRegistrationResolution() {
+        var client = ClientRegistration.withRegistrationId("track-me-client")
+                .clientId("track-me-client").clientSecret("test")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+                .authorizationUri("https://sso.example.org/oauth2/authorize")
+                .tokenUri("https://sso.example.org/oauth2/token").scope("openid", "profile").build();
+        var repository = new InMemoryReactiveClientRegistrationRepository(client);
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(
+                "https://trackme.example/oauth2/authorization/track-me-client"));
+
+        var defaultResolver = new CustomAuthorizationRequestResolver(repository);
+        var defaultRequest = defaultResolver.resolve(exchange).block();
+        assertNotNull(defaultRequest);
+        assertEquals("https://trackme.example/login/oauth2/code/track-me-client",
+                defaultRequest.getRedirectUri());
+
+        var ssoResolver = new CustomAuthorizationRequestResolver(repository, true);
+        var explicitRequest = ssoResolver.resolve(exchange, "track-me-client").block();
+        assertNotNull(explicitRequest);
+        assertEquals("https://trackme.example/login/oauth2/code/track-me-client",
+                explicitRequest.getRedirectUri());
+    }
+
+    @Test
+    void fallsBackToRegistrationPathAndIgnoresRelativeBackendUri() {
+        var client = ClientRegistration.withRegistrationId("track-me-client")
+                .clientId("track-me-client").clientSecret("test")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("https://callback.example")
+                .authorizationUri("https://sso.example.org/oauth2/authorize")
+                .tokenUri("https://sso.example.org/oauth2/token").scope("openid", "profile").build();
+        var repository = new InMemoryReactiveClientRegistrationRepository(client);
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(
+                "https://api.example.org/oauth2/authorization/track-me-client"));
+
+        var publicResolver = new CustomAuthorizationRequestResolver(
+                repository, false, false, "https://trackme.example");
+        var publicRequest = publicResolver.resolve(exchange).block();
+        assertNotNull(publicRequest);
+        assertEquals("https://trackme.example/login/oauth2/code/track-me-client",
+                publicRequest.getRedirectUri());
+
+        var relativeResolver = new CustomAuthorizationRequestResolver(
+                repository, false, false, "relative-origin");
+        var relativeRequest = relativeResolver.resolve(exchange).block();
+        assertNotNull(relativeRequest);
+        assertEquals("https://callback.example", relativeRequest.getRedirectUri());
+    }
+
+    @Test
     void googleButtonStartsSharedSsoWithProviderHint() {
         var client = ClientRegistration.withRegistrationId("track-me-client")
                 .clientId("track-me-client").clientSecret("test")
