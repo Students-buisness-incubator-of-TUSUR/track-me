@@ -17,12 +17,21 @@ subprojects {
     version = '0.0.3-SNAPSHOT'
 
     repositories {
-        mavenCentral()
+        mavenCentral {
+            content {
+                // Node.js archives are provided by the node-gradle plugin repository.
+                // Do not resolve them through Maven Central (429 rate limits break builds).
+                excludeGroup('org.nodejs')
+            }
+        }
         maven {
             url = uri('https://maven.pkg.github.com/Students-buisness-incubator-of-TUSUR/track-me-platform')
             credentials {
                 username = project.findProperty('gpr.user') ?: System.getenv('GITHUB_ACTOR') ?: ''
                 password = project.findProperty('gpr.key') ?: System.getenv('GITHUB_TOKEN') ?: ''
+            }
+            content {
+                excludeGroup('org.nodejs')
             }
         }
     }

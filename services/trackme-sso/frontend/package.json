@@ -28,7 +28,7 @@
     "eject": "react-scripts eject",
     "clean": "rimraf build",
     "build": "react-scripts build",
-    "postbuild": "rm -rf ../src/main/resources/static/*",
+    "postbuild": "node -e \"const fs=require('fs'),p='../src/main/resources/static';fs.rmSync(p,{recursive:true,force:true});fs.mkdirSync(p,{recursive:true})\"",
     "build:staging": "react-scripts build --mode staging"
   },
   "jest": {
