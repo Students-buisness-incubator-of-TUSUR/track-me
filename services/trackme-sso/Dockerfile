@@ -23,6 +23,8 @@ RUN --mount=type=cache,target=/root/.gradle --mount=type=secret,id=gpr_token \
 
 FROM eclipse-temurin:25-jre-alpine
 
+LABEL net.trackme.sso.runtime-config="true"
+
 WORKDIR /app
 
 RUN apk add --no-cache curl \
