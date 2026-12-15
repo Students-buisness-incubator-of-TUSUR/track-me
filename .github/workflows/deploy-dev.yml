@@ -28,7 +28,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment: dev
     steps:
       - name: Resolve image reference
@@ -62,6 +62,7 @@ jobs:
           host: ${{ secrets.SBI_SSH_HOST }}
           username: ${{ secrets.SBI_SSH_USERNAME }}
           key: ${{ secrets.SBI_SSH_PRIVATE_KEY }}
+          command_timeout: 25m
           proxy_host: bastion.tusur.ru
           proxy_username: ${{ secrets.SBI_SSH_USERNAME }}
           proxy_key: ${{ secrets.SBI_SSH_PRIVATE_KEY }}
