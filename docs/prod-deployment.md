@@ -69,58 +69,66 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
 
 ## Откат (rollback)
 
-Образы `:vX.Y.Z` неизменяемы, поэтому откат — это выкатка предыдущего тега.
+Образы `:vX.Y.Z` неизменяемы, поэтому откат — это выкатка предыдущего тега. **Сначала подготовьте
+совместимую пару URI для целевых образов, и только потом запускайте откат** — workflow
+`deploy-prod` патчит только теги образов и OAuth-ключи, но не `REACT_APP_BACKEND_URI`/`BACKEND_URI`
+в `.env`, а `env_file` применяется при любом пересоздании контейнеров.
 
-1. GitHub → Actions → **Deploy to PROD** → **Run workflow** в `track-me` (образы backend/gateway/SSO).
-2. В поле `tag` указать предыдущий релиз (напр. `v1.2.2`) и запустить.
-3. Отдельно откатить `track-me-frontend` через её **Deploy to PROD** на совместимый тег (если
-   менялся фронтенд) — workflow монорепо не трогает `FRONTEND_IMAGE`.
-4. Подтвердить апрув в `production`.
+Порядок отката без окна недоступности входа через Яндекс:
 
-**Откат после перехода на same-origin.** Same-origin на основном домене поддерживается только
-парой образов: фронтенд с nginx-прокси `/backend`…`/session` **и** SSO с runtime-конфигом
-`net.trackme.sso.runtime-config=true` (кнопки Яндекса берут gateway из `BACKEND_URI`). Проверьте
-фактически развёрнутые образы (или задайте `FRONTEND_IMAGE`/`SSO_IMAGE` явно из `.env`):
-
-```bash
-cd "$HOME/track-me-prod"
-compose() { docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml "$@"; }
-FRONTEND_IMAGE="${FRONTEND_IMAGE:-$(compose ps -q trackme-frontend | xargs -r docker inspect --format '{{.Config.Image}}')}"
-SSO_IMAGE="${SSO_IMAGE:-$(compose ps -q trackme-sso | xargs -r docker inspect --format '{{.Config.Image}}')}"
-test -n "$FRONTEND_IMAGE" && test -n "$SSO_IMAGE" \
-  || { echo "Set FRONTEND_IMAGE and SSO_IMAGE from ~/track-me-prod/.env"; exit 1; }
-docker run --rm --entrypoint cat "$FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf \
-  | grep -q trackme-client-gateway && echo frontend-proxy-ok
-docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' "$SSO_IMAGE"
-```
-
-- Если **оба признака есть** — после отката обоих репозиториев оставьте
-  `REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com` и
-  `BACKEND_URI=https://trackme.startup-poligon.com` и перезапустите весь compose-проект:
-  ```bash
-  cd "$HOME/track-me-prod"
-  docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
-  ```
-- Если **хотя бы одного нет** (старый релиз фронтенда или SSO) — верните согласованную пару
-  в `~/track-me-prod/.env`:
-  ```dotenv
-  REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
-  BACKEND_URI=https://api.trackme.startup-poligon.com
-  ```
-  затем перезапустите весь compose-проект, чтобы gateway/SSO/backend/meeting перечитали
-  `BACKEND_URI` и callback снова стал `api.trackme…`:
-  ```bash
-  cd "$HOME/track-me-prod"
-  docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
-  ```
-  Старый SSO без runtime-конфига открывает Яндекс через `api.`; при `BACKEND_URI` на основном
-  домене его callback не совпал бы с зарегистрированным в SSO. Проверьте, что в OAuth-приложениях
-  остались callback-URI для выбранной схемы (для старого релиза — `api.`-gateway и при
-  необходимости `sso.`-callback; не удаляйте их до завершения возможного отката).
+1. Определите целевые образы (пример: релиз `v1.2.2` монорепо и совместимый тег фронтенда) и
+   скачайте их локально **до** изменения работающих контейнеров:
+   ```bash
+   cd "$HOME/track-me-prod"
+   IMAGE_REPO="${IMAGE_REPO:-$(grep -E '^IMAGE_REPO=' .env | tail -n1 | cut -d= -f2-)}"
+   IMAGE_REPO="${IMAGE_REPO:-ghcr.io/students-buisness-incubator-of-tusur/track-me}"
+   TARGET_TAG=v1.2.2
+   TARGET_FRONTEND_IMAGE=ghcr.io/students-buisness-incubator-of-tusur/track-me-frontend:v1.2.2
+   TARGET_SSO_IMAGE="$IMAGE_REPO/sso:$TARGET_TAG"
+   docker pull "$TARGET_SSO_IMAGE"
+   docker pull "$TARGET_FRONTEND_IMAGE"
+   ```
+2. Проверьте **целевые** (а не текущие) образы на поддержку same-origin:
+   ```bash
+   docker run --rm --entrypoint cat "$TARGET_FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf \
+     | grep -q trackme-client-gateway && echo frontend-proxy-ok
+   docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' \
+     "$TARGET_SSO_IMAGE"
+   ```
+3. До запуска старых образов приведите `~/track-me-prod/.env` в соответствие целевой паре:
+   - если **оба признака есть** — оставьте/задайте основной домен:
+     ```dotenv
+     REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com
+     BACKEND_URI=https://trackme.startup-poligon.com
+     ```
+   - если **хотя бы одного нет** (например, SSO из merge base или старый фронтенд) — заранее
+     переключите оба URI на `api.`, чтобы старый SSO и его кнопка Яндекса использовали один и тот
+     же callback:
+     ```dotenv
+     REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
+     BACKEND_URI=https://api.trackme.startup-poligon.com
+     ```
+   Убедитесь, что в OAuth-приложениях остались callback-URI для обеих схем на время миграции
+   (`api.`-gateway, основной домен и `sso.`-callback).
+4. Запустите откат образов:
+   - GitHub → Actions → **Deploy to PROD** → **Run workflow** в `track-me`, `tag` = `TARGET_TAG`
+     (образы backend/gateway/SSO) → апрув `production`;
+   - отдельно **Deploy to PROD** в `track-me-frontend` на `TARGET_FRONTEND_IMAGE` (workflow монорепо
+     не трогает `FRONTEND_IMAGE`), если менялся фронтенд.
+5. Убедитесь, что весь compose-проект перечитал подготовленный `.env`:
+   ```bash
+   cd "$HOME/track-me-prod"
+   docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
+   ```
 
 Проверка после отката: `https://trackme.startup-poligon.com/` открывается, вход по логину/паролю
 и Google/Yandex завершается, `/csrf` отвечает JSON на ожидаемом origin (`trackme.` для same-origin
 или `api.trackme.` для старой схемы).
+
+> Если откат нужен экстренно и подготовить совместимую пару до запуска старых образов невозможно,
+> закладывайте окно обслуживания: при несовпадении `BACKEND_URI` и кнопки старого SSO вход и
+> регистрация через Яндекс будут недоступны до согласования `.env` и перезапуска контейнеров
+> (вход по логину/паролю и Google при этом продолжает работать).
 
 ---
 
@@ -139,14 +147,22 @@ Prod работает **на том же хосте, что и dev**, но ка�
 
 | Домен                             | Куда                                                              | Порт на хосте (только 127.0.0.1) |
 |-----------------------------------|-------------------------------------------------------------------|----------------------------------|
-| `trackme.startup-poligon.com`     | frontend + same-origin proxy `/backend`, `/meeting`, `/sso`, `/oauth2`, `/login`, `/logout`, `/csrf`, `/session` → gateway | `13000` |
+| `trackme.startup-poligon.com`     | frontend SPA (`13000`) + host-nginx напрямую проксирует `/backend`, `/meeting`, `/sso`, `/oauth2`, `/login`, `/logout`, `/csrf`, `/session` в gateway (`18081`) | `13000`, `18081` |
 | `api.trackme.startup-poligon.com` | gateway (совместимый прямой алиас; браузеру больше не нужен)      | `18081`                          |
 | `sso.trackme.startup-poligon.com` | SSO (OIDC issuer, страница входа)                                  | `19000`                          |
 
 Основной домен — **единственный origin для SPA и API**: `REACT_APP_BACKEND_URI` и `BACKEND_URI`
-указывают на `https://trackme.startup-poligon.com`, а frontend-nginx проксирует пути gateway
-внутри compose-сети. Это убирает CORS/межсайтовые cookie и лишние поддомены, из-за которых
-ломается работа за VPN, прокси и строгими фильтрами браузера. Подробнее — [`vpn-access.md`](vpn-access.md).
+указывают на `https://trackme.startup-poligon.com`. В prod host-nginx сам проксирует
+`/backend`, `/meeting`, `/sso`, `/oauth2`, `/login`, `/logout`, `/csrf`, `/session` напрямую
+в gateway (`127.0.0.1:18081`), поэтому host-only cookie сессии не проходит через контейнер
+статики фронтенда; frontend-nginx проксирует эти пути только в dev/локальном запуске или как
+резервный ingress. Подробнее — [`vpn-access.md`](vpn-access.md).
+
+> Если в каком-то окружении API-пути всё же проксируются через контейнер фронтенда, его образ
+> входит в доверенную границу пользовательской сессии: используйте неизменяемый тег (не `:latest`),
+> собирайте только из доверенного репозитория, не логируйте заголовки `Cookie`/`Authorization` и
+> ограничьте доступ к registry. Предпочтительный вариант на ingress — маршрутизация чувствительных
+> путей напрямую в gateway, как в `docker/nginx/host/trackme-prod.conf`.
 
 Все сервисы на prod работают на Spring-профиле **`production`** (Liquibase только с context `prod` —
 без тестовых пользователей dev; строгие cookie/CORS; Swagger в gateway выключен). Профиль `docker-local`
@@ -191,7 +207,8 @@ Prod работает **на том же хосте, что и dev**, но ка�
    `users-data-1` (context `prod`) с известным хешем пароля.
 
 > Файлы `docker-compose.prod.yaml` и `init_schemas.sql` workflow доставляет сам при каждом деплое.
-> Конфиг host-nginx — нет: при его изменении обновить на сервере вручную.
+> Конфиг host-nginx — нет: при его изменении (включая маршрутизацию API directly to gateway)
+> обновить на сервере вручную и выполнить `nginx -t && systemctl reload nginx`.
 
 Ручной запуск/диагностика на сервере (из `~/track-me-prod`):
 

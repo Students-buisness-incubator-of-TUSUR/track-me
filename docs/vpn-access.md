@@ -11,9 +11,9 @@
 
 ## Что изменено
 
-1. **Единый origin для SPA и API.** Frontend-nginx проксирует `/backend`, `/meeting`, `/sso`,
-   `/oauth2`, `/login`, `/logout`, `/csrf` и `/session` в `trackme-client-gateway` внутри
-   compose-сети. В `.env.prod.example` (и в `.env` на стендах) задаётся:
+1. **Единый origin для SPA и API.** В prod host-nginx проксирует `/backend`, `/meeting`, `/sso`,
+   `/oauth2`, `/login`, `/logout`, `/csrf` и `/session` напрямую в gateway (на dev/локально это
+   делает frontend-nginx). В `.env.prod.example` (и в `.env` на стендах) задаётся:
    ```dotenv
    REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com
    BACKEND_URI=https://trackme.startup-poligon.com
@@ -82,5 +82,14 @@ runtime-конфига (`net.trackme.sso.runtime-config=true`), атомарно
 URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут, CSRF, OAuth-редирект,
 возврат через `/login/oauth2/code/track-me-client` и runtime-адрес gateway для кнопок Яндекса
 по основному домену (или совместимый `api.`-режим для старой пары образов). При ошибке публичной
-или локальной проверки workflow возвращает прежний `.env` и образы и перезапускает контейнеры,
-сохраняя снимок до завершения обеих проверок.
+или локальной проверки workflow возвращает прежний `.env` и образы и перезапускает контейнеры.
+Состояние перехода хранится в `~/track-me-dev/.deploy-state` (резервный `.env` и ID образов) до
+завершения обеих проверок; если процесс был убит принудительно, следующий запуск сначала
+восстанавливает это состояние. Значения `IMAGE_REPO`/`IMAGE_TAG`/`FRONTEND_IMAGE` из SSH-окружения
+не используются Compose для подстановки — источником служит только `.env`, а после отката
+дополнительно сверяются ID работающих контейнеров со снимком.
+
+В prod host-nginx маршрутизирует API/сессионные пути напрямую в gateway, поэтому cookie сессии
+не проходит через контейнер статики; если используется проксирование через frontend-nginx,
+образ фронтенда должен рассматриваться как компонент, обрабатывающий сессии (неизменяемый тег,
+доверенная сборка, запрет логирования Cookie/Authorization).
