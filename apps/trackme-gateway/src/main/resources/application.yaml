@@ -79,12 +79,12 @@ spring:
             client-name: TrackMe SSO
             client-authentication-method: client_secret_basic
             authorization-grant-type: authorization_code
-            redirect-uri: "${BACKEND_URI:http://127.0.0.1:8081}/login/oauth2/code/{registrationId}"
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope: openid, profile
           google:
             client-id: ${GOOGLE_CLIENT_ID:}
             client-secret: ${GOOGLE_CLIENT_SECRET:}
-            redirect-uri: "${BACKEND_URI:http://127.0.0.1:8081}/login/oauth2/code/{registrationId}"
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope:
               - email
               - profile
@@ -93,7 +93,7 @@ spring:
             client-secret: ${YANDEX_CLIENT_SECRET}
             client-name: Yandex
             authorization-grant-type: authorization_code
-            redirect-uri: "${BACKEND_URI:http://127.0.0.1:8081}/login/oauth2/code/{registrationId}"
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope: login:email, login:info
         provider:
           track-me-client:
@@ -103,7 +103,7 @@ spring:
             token-uri: https://oauth.yandex.ru/token
             user-info-uri: https://login.yandex.ru/info
             user-name-attribute: id
-            redirect-uri: "${BACKEND_URI:http://127.0.0.1:8081}/login/oauth2/code/{registrationId}"
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
 logging:
   level:
     # Use info level by default, override to debug/trace only when needed

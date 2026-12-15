@@ -296,14 +296,14 @@ jobs:
               case "$location" in
                 "$sso/oauth2/authorize"*) ;;
                 *)
-                  echo "Unexpected OAuth authorize location: $location" >&2
+                  echo "Unexpected OAuth authorize location: ${location%%\?*}" >&2
                   return 1
                   ;;
               esac
               case "$location" in
                 *"redirect_uri=$base/login/oauth2/code/track-me-client"*) ;;
                 *)
-                  echo "OAuth redirect_uri mismatch: $location" >&2
+                  echo "OAuth redirect_uri mismatch for base $base" >&2
                   return 1
                   ;;
               esac
@@ -388,7 +388,7 @@ jobs:
               if [ "${deploy_verified:-false}" != true ]; then
                 if [ "${deployment_active:-false}" = true ]; then
                   echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
-                  docker compose logs --tail=50 trackme-frontend trackme-client-gateway trackme-sso trackme-backend >&2 || true
+                  docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
                   restore_running_images
                   env_restored=false
                   if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
