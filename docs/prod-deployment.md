@@ -69,11 +69,34 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
 
 ## Откат (rollback)
 
-Образы `:vX.Y.Z` неизменяемы, поэтому откат — это выкатка предыдущего тега:
+Образы `:vX.Y.Z` неизменяемы, поэтому откат — это выкатка предыдущего тега.
 
-1. GitHub → Actions → **Deploy to PROD** → **Run workflow**.
+1. GitHub → Actions → **Deploy to PROD** → **Run workflow** в `track-me` (образы backend/gateway/SSO).
 2. В поле `tag` указать предыдущий релиз (напр. `v1.2.2`) и запустить.
-3. Подтвердить апрув в `production`.
+3. Отдельно откатить `track-me-frontend` через её **Deploy to PROD** на совместимый тег (если
+   менялся фронтенд) — workflow монорепо не трогает `FRONTEND_IMAGE`.
+4. Подтвердить апрув в `production`.
+
+**Откат после перехода на same-origin.** Проверьте, есть ли в образе фронтенда выбранного
+релиза nginx-прокси `/backend`…`/session` (в конфиге образа есть `trackme-client-gateway`):
+
+- Если **есть** — после отката обоих репозиториев оставьте
+  `REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com` и
+  `BACKEND_URI=https://trackme.startup-poligon.com`, перезапустите compose целиком
+  (не только `trackme-frontend`).
+- Если **нет** (релиз до same-origin) — верните согласованную пару в `~/track-me-prod/.env`:
+  ```dotenv
+  REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
+  BACKEND_URI=https://api.trackme.startup-poligon.com
+  ```
+  затем перезапустите весь compose-проект (`compose up -d`), чтобы gateway/SSO/backend/meeting
+  перечитали `BACKEND_URI` и callback снова стал `api.trackme…`. Проверьте, что в OAuth-приложениях
+  остались callback-URI для выбранной схемы (для старого релиза — `api.`-gateway и при необходимости
+  `sso.`-callback; не удаляйте их до завершения возможного отката).
+
+Проверка после отката: `https://trackme.startup-poligon.com/` открывается, вход по логину/паролю
+и Google/Yandex завершается, `/csrf` отвечает JSON на ожидаемом origin (`trackme.` для same-origin
+или `api.trackme.` для старой схемы).
 
 ---
 
@@ -126,10 +149,18 @@ Prod работает **на том же хосте, что и dev**, но ка�
    зафиксированный тег. `TRACKME_CLIENT_SECRET` должен соответствовать bcrypt-хешу client-secret в
    `services/trackme-sso/src/main/resources/application-security.yaml`.
    `IMAGE_REPO`/`IMAGE_TAG`/`GOOGLE_*`/`YANDEX_*` патчит workflow — вручную не задавать.
-5. **Google/Yandex OAuth:** в консолях провайдеров добавить redirect URI
+5. **Google/Yandex OAuth:** при штатной схеме (`GOOGLE_LOGIN_ENABLED`/`YANDEX_LOGIN_ENABLED`
+   у gateway и SSO) браузер возвращается от провайдеров на **SSO-callback**, который по умолчанию
+   строится из `SSO_URI`:
+   - `https://sso.trackme.startup-poligon.com/login/oauth2/code/google`;
+   - `https://sso.trackme.startup-poligon.com/login/oauth2/code/yandex`.
+
+   Зарегистрируйте эти адреса в консолях Google/Yandex. Если у SSO заданы переопределения
+   `GOOGLE_REDIRECT_URI` / `YANDEX_REDIRECT_URI`, зарегистрируйте ровно их значения.
+   Для прямого входа через gateway (без `login_hint`/SSO-посредника) дополнительно нужны
    `https://trackme.startup-poligon.com/login/oauth2/code/google` и
-   `https://trackme.startup-poligon.com/login/oauth2/code/yandex` (старые `api.trackme…`
-   можно оставить на время миграции).
+   `https://trackme.startup-poligon.com/login/oauth2/code/yandex`.
+   Старые `api.trackme…` callback можно оставить на время миграции и отката.
 6. **GitHub:** см. [Настройка GitHub](#настройка-github).
 7. **Первый релиз** по [процедуре](#процедура-релиза).
 8. **Сразу после первого деплоя** сменить пароль пользователя `superadmin` — он создаётся changeset'ом
@@ -152,7 +183,10 @@ dcp logs -f trackme-sso
   dev с `sso.trackme.test…`).
 - Порядок выкатки same-origin: сначала образ фронтенда с проксированием API (обратно совместим
   со старым `REACT_APP_BACKEND_URI`), затем обновить `.env` (`REACT_APP_BACKEND_URI`/`BACKEND_URI`
-  на основной домен) и перезапустить сервисы. Внешние OAuth-приложения — на новый callback.
+  на основной домен) и перезапустить сервисы. В OAuth-приложениях нужны SSO-callback
+  `https://sso.trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` (или значения
+  `GOOGLE_REDIRECT_URI`/`YANDEX_REDIRECT_URI`), а для прямого входа через gateway — также
+  `https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}.
 - Нужен ли backend'у `docker.sock` в prod (сейчас примонтирован для паритета с dev).
 - Бэкапы Postgres prod (volume `track-me-prod_postgres_data`) — настроить `pg_dump` по расписанию.
 
