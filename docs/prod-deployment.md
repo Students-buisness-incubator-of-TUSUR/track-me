@@ -79,9 +79,16 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
 
 **Откат после перехода на same-origin.** Same-origin на основном домене поддерживается только
 парой образов: фронтенд с nginx-прокси `/backend`…`/session` **и** SSO с runtime-конфигом
-`net.trackme.sso.runtime-config=true` (кнопки Яндекса берут gateway из `BACKEND_URI`). Проверьте оба:
+`net.trackme.sso.runtime-config=true` (кнопки Яндекса берут gateway из `BACKEND_URI`). Проверьте
+фактически развёрнутые образы (или задайте `FRONTEND_IMAGE`/`SSO_IMAGE` явно из `.env`):
 
 ```bash
+cd "$HOME/track-me-prod"
+compose() { docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml "$@"; }
+FRONTEND_IMAGE="${FRONTEND_IMAGE:-$(compose ps -q trackme-frontend | xargs -r docker inspect --format '{{.Config.Image}}')}"
+SSO_IMAGE="${SSO_IMAGE:-$(compose ps -q trackme-sso | xargs -r docker inspect --format '{{.Config.Image}}')}"
+test -n "$FRONTEND_IMAGE" && test -n "$SSO_IMAGE" \
+  || { echo "Set FRONTEND_IMAGE and SSO_IMAGE from ~/track-me-prod/.env"; exit 1; }
 docker run --rm --entrypoint cat "$FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf \
   | grep -q trackme-client-gateway && echo frontend-proxy-ok
 docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' "$SSO_IMAGE"
@@ -89,20 +96,27 @@ docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-c
 
 - Если **оба признака есть** — после отката обоих репозиториев оставьте
   `REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com` и
-  `BACKEND_URI=https://trackme.startup-poligon.com`, перезапустите compose целиком
-  (не только `trackme-frontend`).
+  `BACKEND_URI=https://trackme.startup-poligon.com` и перезапустите весь compose-проект:
+  ```bash
+  cd "$HOME/track-me-prod"
+  docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
+  ```
 - Если **хотя бы одного нет** (старый релиз фронтенда или SSO) — верните согласованную пару
   в `~/track-me-prod/.env`:
   ```dotenv
   REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
   BACKEND_URI=https://api.trackme.startup-poligon.com
   ```
-  затем перезапустите весь compose-проект (`compose up -d`), чтобы gateway/SSO/backend/meeting
-  перечитали `BACKEND_URI` и callback снова стал `api.trackme…`. Старый SSO без runtime-конфига
-  открывает Яндекс через `api.`; при `BACKEND_URI` на основном домене его callback не совпал бы
-  с зарегистрированным в SSO. Проверьте, что в OAuth-приложениях остались callback-URI для
-  выбранной схемы (для старого релиза — `api.`-gateway и при необходимости `sso.`-callback;
-  не удаляйте их до завершения возможного отката).
+  затем перезапустите весь compose-проект, чтобы gateway/SSO/backend/meeting перечитали
+  `BACKEND_URI` и callback снова стал `api.trackme…`:
+  ```bash
+  cd "$HOME/track-me-prod"
+  docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
+  ```
+  Старый SSO без runtime-конфига открывает Яндекс через `api.`; при `BACKEND_URI` на основном
+  домене его callback не совпал бы с зарегистрированным в SSO. Проверьте, что в OAuth-приложениях
+  остались callback-URI для выбранной схемы (для старого релиза — `api.`-gateway и при
+  необходимости `sso.`-callback; не удаляйте их до завершения возможного отката).
 
 Проверка после отката: `https://trackme.startup-poligon.com/` открывается, вход по логину/паролю
 и Google/Yandex завершается, `/csrf` отвечает JSON на ожидаемом origin (`trackme.` для same-origin

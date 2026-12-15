@@ -186,7 +186,7 @@ jobs:
               local api="$DEV_API_URI"
               local sso="$DEV_SSO_URI"
               local backend_uri frontend_uri base csrf_body ctype oauth_headers code location \
-                sso_code callback_headers callback_code callback_location discovery
+                sso_code callback_headers callback_code callback_location discovery sso_config
               backend_uri="$(env_value BACKEND_URI)"
               frontend_uri="$(env_value REACT_APP_BACKEND_URI)"
               if [ "$backend_uri" = "$site" ] && [ "$frontend_uri" = "$site" ]; then
@@ -253,6 +253,14 @@ jobs:
 
               discovery="$(curl -fsS --max-time 5 "$sso/.well-known/openid-configuration" || true)"
               printf '%s' "$discovery" | grep -Fq "\"issuer\":\"$sso\"" || return 1
+
+              # In same-origin mode SSO must inject the main gateway URI at runtime,
+              # so both Yandex login and registration buttons leave the api. origin.
+              if [ "$base" = "$site" ]; then
+                sso_config="$(curl -fsS --max-time 5 "$sso/client/config.js" || true)"
+                printf '%s' "$sso_config" \
+                  | grep -Fq "REACT_APP_CLIENT_GATEWAY_URI: \"$site\"" || return 1
+              fi
               return 0
             }
 
