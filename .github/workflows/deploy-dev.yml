@@ -104,6 +104,26 @@ jobs:
 
             docker compose pull
             docker compose up -d
+
+            # Same-origin API (устойчиво к VPN/прокси): включаем только после того, как
+            # frontend-образ уже умеет проксировать /csrf и пути gateway на своём порту.
+            # Так деплой безопасен в любом порядке мерджа frontend/monorepo PR.
+            same_origin_ready=false
+            for i in $(seq 1 6); do
+              if curl -fsS --max-time 3 http://localhost:3000/csrf | grep -q '"token"'; then
+                same_origin_ready=true
+                break
+              fi
+              sleep 3
+            done
+            if [ "$same_origin_ready" = true ]; then
+              set_env_var REACT_APP_BACKEND_URI "https://trackme.test.startup-poligon.com"
+              set_env_var BACKEND_URI "https://trackme.test.startup-poligon.com"
+              docker compose up -d
+            else
+              echo "::warning::Frontend image не проксирует API same-origin; REACT_APP_BACKEND_URI/BACKEND_URI оставлены прежними"
+            fi
+
             docker image prune -f
 
       - name: Healthcheck

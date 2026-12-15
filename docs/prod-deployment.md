@@ -90,11 +90,16 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
 Prod работает **на том же хосте, что и dev**, но как отдельный compose-проект (`-p track-me-prod`)
 с изоляцией контейнеров/сети/volume'ов. Схема доменов — как на dev, поддомены за host-nginx:
 
-| Домен                             | Куда              | Порт на хосте (только 127.0.0.1) |
-|-----------------------------------|-------------------|----------------------------------|
-| `trackme.startup-poligon.com`     | frontend          | `13000`                          |
-| `api.trackme.startup-poligon.com` | gateway           | `18081`                          |
-| `sso.trackme.startup-poligon.com` | SSO (OIDC issuer) | `19000`                          |
+| Домен                             | Куда                                                              | Порт на хосте (только 127.0.0.1) |
+|-----------------------------------|-------------------------------------------------------------------|----------------------------------|
+| `trackme.startup-poligon.com`     | frontend + same-origin proxy `/backend`, `/meeting`, `/sso`, `/oauth2`, `/login`, `/logout`, `/csrf`, `/session` → gateway | `13000` |
+| `api.trackme.startup-poligon.com` | gateway (совместимый прямой алиас; браузеру больше не нужен)      | `18081`                          |
+| `sso.trackme.startup-poligon.com` | SSO (OIDC issuer, страница входа)                                  | `19000`                          |
+
+Основной домен — **единственный origin для SPA и API**: `REACT_APP_BACKEND_URI` и `BACKEND_URI`
+указывают на `https://trackme.startup-poligon.com`, а frontend-nginx проксирует пути gateway
+внутри compose-сети. Это убирает CORS/межсайтовые cookie и лишние поддомены, из-за которых
+ломается работа за VPN, прокси и строгими фильтрами браузера. Подробнее — [`vpn-access.md`](vpn-access.md).
 
 Все сервисы на prod работают на Spring-профиле **`production`** (Liquibase только с context `prod` —
 без тестовых пользователей dev; строгие cookie/CORS; Swagger в gateway выключен). Профиль `docker-local`
@@ -122,8 +127,9 @@ Prod работает **на том же хосте, что и dev**, но ка�
    `services/trackme-sso/src/main/resources/application-security.yaml`.
    `IMAGE_REPO`/`IMAGE_TAG`/`GOOGLE_*`/`YANDEX_*` патчит workflow — вручную не задавать.
 5. **Google/Yandex OAuth:** в консолях провайдеров добавить redirect URI
-   `https://api.trackme.startup-poligon.com/login/oauth2/code/google` и
-   `https://api.trackme.startup-poligon.com/login/oauth2/code/yandex`.
+   `https://trackme.startup-poligon.com/login/oauth2/code/google` и
+   `https://trackme.startup-poligon.com/login/oauth2/code/yandex` (старые `api.trackme…`
+   можно оставить на время миграции).
 6. **GitHub:** см. [Настройка GitHub](#настройка-github).
 7. **Первый релиз** по [процедуре](#процедура-релиза).
 8. **Сразу после первого деплоя** сменить пароль пользователя `superadmin` — он создаётся changeset'ом
@@ -142,10 +148,11 @@ dcp logs -f trackme-sso
 
 **Открытые вопросы:**
 
-- Образ фронтенда запускает CRA dev-server (`npm start`): `REACT_APP_BACKEND_URI` читается в рантайме, но для
-  prod лучше собрать статический бандл (nginx) в `track-me-frontend`.
 - Контейнеры ходят к issuer `https://sso.trackme.startup-poligon.com` через публичный DNS и host-nginx (так же работает
   dev с `sso.trackme.test…`).
+- Порядок выкатки same-origin: сначала образ фронтенда с проксированием API (обратно совместим
+  со старым `REACT_APP_BACKEND_URI`), затем обновить `.env` (`REACT_APP_BACKEND_URI`/`BACKEND_URI`
+  на основной домен) и перезапустить сервисы. Внешние OAuth-приложения — на новый callback.
 - Нужен ли backend'у `docker.sock` в prod (сейчас примонтирован для паритета с dev).
 - Бэкапы Postgres prod (volume `track-me-prod_postgres_data`) — настроить `pg_dump` по расписанию.
 
@@ -171,7 +178,7 @@ dcp logs -f trackme-sso
 
 |                                   | dev (`track-me-dev`)                                                         | prod (`track-me-prod`)                                        |
 |-----------------------------------|------------------------------------------------------------------------------|---------------------------------------------------------------|
-| Домены                            | `trackme.test.`, `api.trackme.test.`, `sso.trackme.test.startup-poligon.com` | `trackme.`, `api.trackme.`, `sso.trackme.startup-poligon.com` |
+| Домены                            | `trackme.test.` (SPA+API), `sso.trackme.test.`; `api.trackme.test.` — алиас | `trackme.` (SPA+API), `sso.trackme.`; `api.trackme.` — алиас  |
 | frontend / gateway / sso на хосте | `3000` / `8081` / `9000`                                                     | `127.0.0.1:13000` / `127.0.0.1:18081` / `127.0.0.1:19000`     |
 | БД / Redis / Kafka / backend      | проброшены на хост                                                           | только внутри сети проекта                                    |
 | Spring-профиль                    | default                                                                      | `production`                                                  |
@@ -184,8 +191,10 @@ dcp logs -f trackme-sso
 
 ```bash
 curl -sf https://sso.trackme.startup-poligon.com/.well-known/openid-configuration   # issuer = https://sso.trackme.startup-poligon.com
-curl -sf https://api.trackme.startup-poligon.com/actuator/health
+curl -sf https://trackme.startup-poligon.com/csrf                                   # gateway через same-origin proxy
+curl -sf https://api.trackme.startup-poligon.com/actuator/health                    # прямой алиас gateway
 ```
 
 Затем в браузере: открыть `https://trackme.startup-poligon.com`, войти логином/паролем и через Google/Yandex,
-выйти — должен быть редирект обратно на фронт.
+выйти — должен быть редирект обратно на фронт. Проверить также с включённым VPN в Chrome и Яндекс.Браузере:
+вход, создание команды с описанием и планирование встречи.

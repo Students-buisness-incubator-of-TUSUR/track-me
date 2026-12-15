@@ -85,8 +85,10 @@ The committed `docker-compose.yaml`/`docker-compose.dev.yaml` **build from sourc
 use only. The **prod** topology is `docker/docker-compose.prod.yaml` (image-pull by `${IMAGE_TAG}`, Spring
 profile `production`, run as a separate project `-p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml`
 from `~/track-me-prod`). TLS and routing are done by the server's host-nginx
-(`docker/nginx/host/trackme-prod.conf`, installed manually): `trackme.` / `api.trackme.` / `sso.trackme.startup-poligon.com`
-→ frontend/gateway/sso published on `127.0.0.1:13000/18081/19000`. See `docs/prod-deployment.md` and `.env.prod.example`.
+(`docker/nginx/host/trackme-prod.conf`, installed manually): `trackme.` → frontend, which also proxies
+`/backend`, `/meeting`, `/sso`, `/oauth2`, `/login`, `/logout`, `/csrf`, `/session` to the gateway on the
+same origin; `sso.trackme.` → SSO; `api.trackme.` is a direct gateway alias. See `docs/prod-deployment.md`,
+`docs/vpn-access.md`, and `.env.prod.example`.
 
 ## Architecture
 
