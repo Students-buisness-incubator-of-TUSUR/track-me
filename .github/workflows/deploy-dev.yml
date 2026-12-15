@@ -70,63 +70,169 @@ jobs:
             set -euo pipefail
             cd "$HOME/track-me-dev"
 
+            # The frontend repo has its own deploy workflow; both mutate this directory.
+            # Serialize deployments on the server and replace .env atomically.
+            exec 9>.deploy.lock
+            flock 9
+
+            DEV_SITE_URI="https://trackme.test.startup-poligon.com"
+            DEV_API_URI="https://api.trackme.test.startup-poligon.com"
+            DEV_SSO_URI="https://sso.trackme.test.startup-poligon.com"
+
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
             touch .env
             chmod 600 .env
+            backup="$(mktemp .env.backup.XXXXXX)"
+            chmod 600 "$backup"
+            cp -p .env "$backup"
 
-            set_env_var() {
-              key="$1"
-              value="$2"
-              if [ -z "$value" ]; then
-                echo "::warning::$key не задан в секретах GitHub — прежнее значение в .env сохранено"
-                return 0
-              fi
-              grep -v "^${key}=" .env > .env.tmp || true
-              cp .env.tmp .env   # cp, а не mv: сохраняем права на .env
-              rm -f .env.tmp
-              printf '%s=%s\n' "$key" "$value" >> .env
+            update_env() {
+              local tmp key value assignment
+              tmp="$(mktemp .env.XXXXXX)"
+              chmod 600 "$tmp"
+              cp .env "$tmp"
+              for assignment in "$@"; do
+                key="${assignment%%=*}"
+                value="${assignment#*=}"
+                if [ -z "$value" ]; then
+                  echo "::warning::$key не задан в секретах GitHub — прежнее значение в .env сохранено"
+                  continue
+                fi
+                grep -v "^${key}=" "$tmp" > "${tmp}.next" || true
+                mv "${tmp}.next" "$tmp"
+                chmod 600 "$tmp"
+                printf '%s=%s\n' "$key" "$value" >> "$tmp"
+              done
+              mv -f "$tmp" .env
             }
 
-            set_env_var IMAGE_REPO "$IMAGE_REPO"
-            set_env_var IMAGE_TAG "$IMAGE_TAG"
+            env_value() {
+              grep -E "^$1=" .env | tail -n 1 | cut -d= -f2-
+            }
 
-            set_env_var GOOGLE_CLIENT_ID "${GOOGLE_CLIENT_ID:-}"
-            set_env_var GOOGLE_CLIENT_SECRET "${GOOGLE_CLIENT_SECRET:-}"
-            set_env_var YANDEX_CLIENT_ID "${YANDEX_CLIENT_ID:-}"
-            set_env_var YANDEX_CLIENT_SECRET "${YANDEX_CLIENT_SECRET:-}"
+            image_has_same_origin_proxy() {
+              docker run --rm --entrypoint cat "$1" /etc/nginx/conf.d/default.conf 2>/dev/null \
+                | grep -q 'trackme-client-gateway'
+            }
 
-            # Dev-стенд: трекеры не должны получать операционные письма и Telegram-сообщения.
-            # Сводки по-прежнему уходят администраторам (ADMIN/SUPER_ADMIN).
-            set_env_var TRACKER_EMAILS_ENABLED "false"
-            set_env_var TRACKER_MESSAGES_ENABLED "false"
-            set_env_var MAIL_SUMMARY_SEND_ROLES "ADMIN,SUPER_ADMIN"
+            verify_public_once() {
+              local site="$DEV_SITE_URI"
+              local api="$DEV_API_URI"
+              local sso="$DEV_SSO_URI"
+              local backend_uri frontend_uri base csrf_body ctype oauth_headers code location sso_code discovery
+              backend_uri="$(env_value BACKEND_URI)"
+              frontend_uri="$(env_value REACT_APP_BACKEND_URI)"
+              if [ "$backend_uri" = "$site" ] && [ "$frontend_uri" = "$site" ]; then
+                base="$site"
+              elif [ "$backend_uri" = "$api" ] && [ "$frontend_uri" = "$api" ]; then
+                base="$api"
+              else
+                echo "Inconsistent REACT_APP_BACKEND_URI/BACKEND_URI: '$frontend_uri' / '$backend_uri'" >&2
+                return 1
+              fi
+
+              curl -fsS --max-time 10 "$site/" > /dev/null || return 1
+
+              csrf_body="$(mktemp)"
+              ctype="$(curl -fsS --max-time 10 -o "$csrf_body" -w '%{content_type}' "$base/csrf" 2>/dev/null || true)"
+              case "$ctype" in
+                application/json*) ;;
+                *) rm -f "$csrf_body"; return 1 ;;
+              esac
+              if ! grep -Eq '"headerName"[[:space:]]*:[[:space:]]*"X-CSRF-TOKEN"' "$csrf_body" \
+                 || ! grep -Eq '"token"[[:space:]]*:[[:space:]]*"[A-Za-z0-9_+/=-]{20,}"' "$csrf_body"; then
+                rm -f "$csrf_body"
+                return 1
+              fi
+              rm -f "$csrf_body"
+
+              # Public OAuth start must redirect to SSO and use the configured callback origin.
+              oauth_headers="$(mktemp)"
+              code="$(curl -sS --max-time 10 -D "$oauth_headers" -o /dev/null -w '%{http_code}' \
+                "$base/oauth2/authorization/track-me-client" || true)"
+              if [ "$code" != "302" ]; then
+                rm -f "$oauth_headers"
+                return 1
+              fi
+              location="$(tr -d '\r' < "$oauth_headers" \
+                | awk 'tolower($1)=="location:" {sub(/^[^:]*:[[:space:]]*/,""); print; exit}')"
+              rm -f "$oauth_headers"
+              case "$location" in
+                "$sso/oauth2/authorize"*) ;;
+                *) return 1 ;;
+              esac
+              case "$location" in
+                *"redirect_uri=$base/login/oauth2/code/track-me-client"*) ;;
+                *) return 1 ;;
+              esac
+              # SSO must accept this client/redirect_uri (invalid callback returns 400).
+              sso_code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$location" || true)"
+              case "$sso_code" in
+                200|302) ;;
+                *) return 1 ;;
+              esac
+
+              discovery="$(curl -fsS --max-time 10 "$sso/.well-known/openid-configuration" || true)"
+              printf '%s' "$discovery" | grep -Fq "\"issuer\":\"$sso\"" || return 1
+              return 0
+            }
+
+            verify_public() {
+              local i
+              for i in $(seq 1 24); do
+                if verify_public_once; then
+                  echo "Public site and OAuth flow are healthy ($(env_value REACT_APP_BACKEND_URI))"
+                  return 0
+                fi
+                echo "Waiting for public TrackMe endpoint... ($i/24)"
+                sleep 5
+              done
+              return 1
+            }
+
+            update_env \
+              IMAGE_REPO="$IMAGE_REPO" \
+              IMAGE_TAG="$IMAGE_TAG" \
+              GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
+              GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
+              YANDEX_CLIENT_ID="${YANDEX_CLIENT_ID:-}" \
+              YANDEX_CLIENT_SECRET="${YANDEX_CLIENT_SECRET:-}" \
+              TRACKER_EMAILS_ENABLED="false" \
+              TRACKER_MESSAGES_ENABLED="false" \
+              MAIL_SUMMARY_SEND_ROLES="ADMIN,SUPER_ADMIN"
 
             docker compose pull
+
+            frontend_image="$(env_value FRONTEND_IMAGE)"
+            if [ -z "$frontend_image" ]; then
+              echo "FRONTEND_IMAGE не задан в .env" >&2
+              exit 1
+            fi
+            if image_has_same_origin_proxy "$frontend_image"; then
+              target_uri="$DEV_SITE_URI"
+            else
+              # Keep a compatible pair for images without the same-origin proxy.
+              target_uri="$DEV_API_URI"
+              echo "::warning::Frontend image не содержит same-origin proxy; используем API на $DEV_API_URI"
+            fi
+            update_env REACT_APP_BACKEND_URI="$target_uri" BACKEND_URI="$target_uri"
+
             docker compose up -d
 
-            # Same-origin API (устойчиво к VPN/прокси): включаем только после того, как
-            # frontend-образ уже умеет проксировать /csrf и пути gateway на своём порту.
-            # Так деплой безопасен в любом порядке мерджа frontend/monorepo PR.
-            same_origin_ready=false
-            for i in $(seq 1 6); do
-              if curl -fsS --max-time 3 http://localhost:3000/csrf | grep -q '"token"'; then
-                same_origin_ready=true
-                break
-              fi
-              sleep 3
-            done
-            if [ "$same_origin_ready" = true ]; then
-              set_env_var REACT_APP_BACKEND_URI "https://trackme.test.startup-poligon.com"
-              set_env_var BACKEND_URI "https://trackme.test.startup-poligon.com"
-              docker compose up -d
-            else
-              echo "::warning::Frontend image не проксирует API same-origin; REACT_APP_BACKEND_URI/BACKEND_URI оставлены прежними"
+            if ! verify_public; then
+              echo "::error::Public healthcheck failed; restoring previous .env and containers" >&2
+              cp -p "$backup" .env
+              docker compose up -d || true
+              docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
+              rm -f "$backup"
+              exit 1
             fi
 
+            rm -f "$backup"
             docker image prune -f
 
-      - name: Healthcheck
+      - name: Healthcheck (local services)
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         with:
           host: ${{ secrets.SBI_SSH_HOST }}

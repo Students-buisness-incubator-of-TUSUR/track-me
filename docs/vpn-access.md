@@ -24,7 +24,7 @@
 2. **Шрифты лежат в образах** фронтенда и SSO (`src/fonts/*.woff2`,
    `services/trackme-sso/frontend/src/assets/fonts/*.woff2`), внешние `@import` удалены.
 3. `api.trackme…` остаётся техническим алиасом gateway (для healthcheck/отладки), но браузеру
-   он больше не нужен.
+   он больше не нужен: кнопки входа/регистрации SSO также ведут на основной домен.
 
 ## Какие домены разрешить в VPN
 
@@ -62,8 +62,12 @@ curl -sf https://sso.trackme.startup-poligon.com/.well-known/openid-configuratio
 
 Порядок выкатки: сначала новый образ `track-me-frontend` (проксирование API обратно совместимо),
 затем обновить `.env` стенда (`REACT_APP_BACKEND_URI`, `BACKEND_URI` на основной домен,
-перезапустить gateway/SSO/backend/meeting) и добавить новый redirect URI
-`https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` в OAuth-приложения.
+перезапустить gateway/SSO/backend/meeting). В OAuth-приложениях Google/Yandex нужны SSO-callback
+`https://sso.trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` (или значения
+`GOOGLE_REDIRECT_URI`/`YANDEX_REDIRECT_URI`, если они переопределены); для прямого входа через
+gateway — также `https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}`.
 На dev оба workflow (`track-me-frontend/deploy-dev.yml` и `track-me/deploy-dev.yml`) делают это
-автоматически и безопасно в любом порядке мерджа: same-origin включается только после проверки,
-что запущенный frontend-образ отвечает JSON на `/csrf`.
+автоматически: проверяют образ фронтенда на наличие same-origin прокси, атомарно записывают
+согласованную пару URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут,
+CSRF и OAuth-редирект по основному домену (или совместимый `api.`-режим для старого образа).
+При ошибке публичной проверки workflow возвращает прежний `.env` и перезапускает контейнеры.
