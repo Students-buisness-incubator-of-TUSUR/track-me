@@ -295,17 +295,26 @@ jobs:
               rm -f "$oauth_headers"
               case "$location" in
                 "$sso/oauth2/authorize"*) ;;
-                *) return 1 ;;
+                *)
+                  echo "Unexpected OAuth authorize location: $location" >&2
+                  return 1
+                  ;;
               esac
               case "$location" in
                 *"redirect_uri=$base/login/oauth2/code/track-me-client"*) ;;
-                *) return 1 ;;
+                *)
+                  echo "OAuth redirect_uri mismatch: $location" >&2
+                  return 1
+                  ;;
               esac
               # SSO must accept this client/redirect_uri (invalid callback returns 400).
               sso_code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$location" || true)"
               case "$sso_code" in
                 200|302) ;;
-                *) return 1 ;;
+                *)
+                  echo "Unexpected SSO authorize status: $sso_code" >&2
+                  return 1
+                  ;;
               esac
 
               # Probe the public return path: proxy must forward /login to gateway,
@@ -379,7 +388,7 @@ jobs:
               if [ "${deploy_verified:-false}" != true ]; then
                 if [ "${deployment_active:-false}" = true ]; then
                   echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
-                  docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
+                  docker compose logs --tail=50 trackme-frontend trackme-client-gateway trackme-sso trackme-backend >&2 || true
                   restore_running_images
                   env_restored=false
                   if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
