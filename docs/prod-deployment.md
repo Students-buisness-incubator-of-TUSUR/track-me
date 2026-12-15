@@ -95,19 +95,28 @@ feature/* ─PR─▶ develop ─push─▶ build-artifacts(develop) ─▶ depl
    docker image inspect --format '{{index .Config.Labels "net.trackme.sso.runtime-config"}}' \
      "$TARGET_SSO_IMAGE"
    ```
-3. До запуска старых образов приведите `~/track-me-prod/.env` в соответствие целевой паре:
-   - если **оба признака есть** — оставьте/задайте основной домен:
+3. До запуска старых образов проверьте доступность выбранного публичного маршрута и приведите
+   `~/track-me-prod/.env` в соответствие целевой паре:
+   - если **оба признака есть** и основной домен реально обслуживает API/вход
+     (`curl -sf https://trackme.startup-poligon.com/csrf`, OAuth-редирект через
+     `https://trackme.startup-poligon.com/oauth2/authorization/track-me-client` работает) —
+     оставьте/задайте основной домен:
      ```dotenv
      REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com
      BACKEND_URI=https://trackme.startup-poligon.com
      ```
-   - если **хотя бы одного нет** (например, SSO из merge base или старый фронтенд) — заранее
-     переключите оба URI на `api.`, чтобы старый SSO и его кнопка Яндекса использовали один и тот
-     же callback:
+   - если **хотя бы одного признака нет** (например, SSO из merge base или старый фронтенд)
+     **или основной домен/его API-маршрут сейчас неисправен** — заранее переключите оба URI на
+     `api.` (при условии, что `https://api.trackme.startup-poligon.com/csrf` доступен), чтобы
+     старый SSO и его кнопка Яндекса использовали один и тот же callback:
      ```dotenv
      REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com
      BACKEND_URI=https://api.trackme.startup-poligon.com
      ```
+     Откат образов сам по себе не переключит маршрут: выбор основного домена или `api.` делает
+     оператор. Если сломан именно основной ingress, пользователи с VPN, пропускающим только
+     основной домен и SSO, не восстановят доступ, пока не заработает маршрут основного домена или
+     не изменится правило VPN; остальные смогут работать через `api.`.
    Убедитесь, что в OAuth-приложениях остались callback-URI для обеих схем на время миграции
    (`api.`-gateway, основной домен и `sso.`-callback).
 4. Запустите откат образов:
