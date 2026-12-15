@@ -218,7 +218,14 @@ jobs:
             fi
             update_env REACT_APP_BACKEND_URI="$target_uri" BACKEND_URI="$target_uri"
 
-            docker compose up -d
+            if ! docker compose up -d; then
+              echo "::error::docker compose up failed; restoring previous .env and containers" >&2
+              cp -p "$backup" .env
+              docker compose up -d || true
+              docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
+              rm -f "$backup"
+              exit 1
+            fi
 
             if ! verify_public; then
               echo "::error::Public healthcheck failed; restoring previous .env and containers" >&2
