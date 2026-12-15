@@ -63,17 +63,24 @@ curl -sf https://sso.trackme.startup-poligon.com/.well-known/openid-configuratio
 2. Создать команду, заполнить описание, сохранить.
 3. Запланировать встречу и открыть её карточку.
 
-Порядок выкатки: сначала новый образ `track-me-frontend` (проксирование API обратно совместимо),
-затем обновить `.env` стенда (`REACT_APP_BACKEND_URI`, `BACKEND_URI` на основной домен,
-перезапустить gateway/SSO/backend/meeting). В OAuth-приложениях Google/Yandex нужны SSO-callback
+Порядок выкатки: **до переключения URI обновите SSO** (образ с runtime-конфигом и меткой
+`net.trackme.sso.runtime-config=true`) и frontend (образ с same-origin прокси), оставляя
+`REACT_APP_BACKEND_URI`/`BACKEND_URI` на `api.` — так старый и новый образы совместимы.
+Только после проверки обоих признаков переключите `.env` стенда на основной домен
+(`REACT_APP_BACKEND_URI=https://trackme.startup-poligon.com`,
+`BACKEND_URI=https://trackme.startup-poligon.com`) и перезапустите **весь** compose-проект
+(`docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d`
+в `~/track-me-prod`; на dev это делают workflow). Если SSO ещё старый, его кнопка Яндекса ведёт
+на `api.` и после переключения `BACKEND_URI` получит несовпадающий callback — не переключайте URI
+до обновления SSO. В OAuth-приложениях Google/Yandex нужны SSO-callback
 `https://sso.trackme.startup-poligon.com/login/oauth2/code/{google,yandex}` (или значения
 `GOOGLE_REDIRECT_URI`/`YANDEX_REDIRECT_URI`, если они переопределены); для прямого входа через
 gateway — также `https://trackme.startup-poligon.com/login/oauth2/code/{google,yandex}`.
 На dev оба workflow (`track-me-frontend/deploy-dev.yml` и `track-me/deploy-dev.yml`) делают это
 автоматически: проверяют образ фронтенда на наличие same-origin прокси и SSO на поддержку
 runtime-конфига (`net.trackme.sso.runtime-config=true`), атомарно записывают согласованную пару
-URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут, CSRF, OAuth-редирект
-и возврат через `/login/oauth2/code/track-me-client` по основному домену (или совместимый
-`api.`-режим для старой пары образов). При ошибке публичной или локальной проверки workflow
-возвращает прежний `.env` и образы и перезапускает контейнеры, сохраняя снимок до завершения
-обеих проверок.
+URI в `.env`, а после запуска контейнеров подтверждают публичный HTTPS-маршрут, CSRF, OAuth-редирект,
+возврат через `/login/oauth2/code/track-me-client` и runtime-адрес gateway для кнопок Яндекса
+по основному домену (или совместимый `api.`-режим для старой пары образов). При ошибке публичной
+или локальной проверки workflow возвращает прежний `.env` и образы и перезапускает контейнеры,
+сохраняя снимок до завершения обеих проверок.

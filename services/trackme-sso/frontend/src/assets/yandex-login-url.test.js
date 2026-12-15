@@ -18,9 +18,15 @@ test('uses runtime gateway config injected by SSO backend', () => {
     expect(yandexLoginUrl()).toBe('https://trackme.test.startup-poligon.com/oauth2/authorization/yandex');
 });
 
-test('prefers explicit build-time gateway override over runtime config', () => {
+test('prefers runtime gateway config over build-time override', () => {
+    process.env.REACT_APP_CLIENT_GATEWAY_URI = 'https://build.example/';
+    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: 'https://trackme.example'};
+    expect(yandexLoginUrl()).toBe('https://trackme.example/oauth2/authorization/yandex');
+});
+
+test('uses explicit build-time gateway override when runtime config is empty', () => {
     process.env.REACT_APP_CLIENT_GATEWAY_URI = 'https://gateway.example/';
-    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: 'https://runtime.example'};
+    window._env_ = {REACT_APP_CLIENT_GATEWAY_URI: ''};
     expect(yandexLoginUrl()).toBe('https://gateway.example/oauth2/authorization/yandex');
 });
 
