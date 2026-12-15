@@ -55,6 +55,7 @@ spring:
             - Path=/backend/feedback
           filters:
             - SetPath=/f/xblyydjj
+            - RemoveRequestHeader=Cookie
         - id: trackme-backend
           uri: http://trackme-backend:8080
           predicates:
