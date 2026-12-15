@@ -47,6 +47,15 @@ spring:
   cloud:
     gateway:
       routes:
+        # Feedback form stays same-origin in the browser; gateway proxies it to Formspree.
+        - id: trackme-feedback
+          uri: https://formspree.io
+          order: -1
+          predicates:
+            - Path=/backend/feedback
+          filters:
+            - SetPath=/f/xblyydjj
+            - RemoveRequestHeader=Cookie
         - id: trackme-backend
           uri: http://trackme-backend:8080
           predicates:
@@ -140,6 +149,14 @@ spring:
   cloud:
     gateway:
       routes:
+        - id: trackme-feedback
+          uri: https://formspree.io
+          order: -1
+          predicates:
+            - Path=/backend/feedback
+          filters:
+            - SetPath=/f/xblyydjj
+            - RemoveRequestHeader=Cookie
         - id: trackme-backend
           uri: http://localhost:8080
           predicates:
