@@ -456,7 +456,38 @@ jobs:
               TRACKER_MESSAGES_ENABLED="false" \
               MAIL_SUMMARY_SEND_ROLES="ADMIN,SUPER_ADMIN"
 
-            docker compose pull
+            # Pull only TrackMe application images. Pulling the whole compose project also
+            # touches postgres/redis/kafka/nginx on Docker Hub, so a transient Docker Hub DNS
+            # failure aborted an otherwise valid TrackMe rollout.
+            if [ -z "${TARGET_IMAGE_REPO:-}" ]; then
+              echo "::error::IMAGE_REPO is empty; cannot select application images to pull" >&2
+              exit 1
+            fi
+            app_services=""
+            for service in $(docker compose config --services); do
+              image="$(compose_service_image "$service")"
+              case "$image" in
+                "${TARGET_IMAGE_REPO%/}"/*) app_services="$app_services $service" ;;
+              esac
+            done
+            if [ -z "${app_services// /}" ]; then
+              echo "::error::No TrackMe service images matched ${TARGET_IMAGE_REPO}" >&2
+              exit 1
+            fi
+            echo "Pulling TrackMe services:$app_services"
+            pulled=false
+            for attempt in 1 2 3; do
+              if docker compose pull $app_services; then
+                pulled=true
+                break
+              fi
+              echo "::warning::docker compose pull failed (attempt $attempt/3); retrying" >&2
+              sleep 5
+            done
+            if [ "$pulled" != true ]; then
+              echo "::error::Could not pull TrackMe application images" >&2
+              exit 1
+            fi
 
             frontend_image="$(compose_service_image trackme-frontend)"
             sso_image="$(compose_service_image trackme-sso)"
