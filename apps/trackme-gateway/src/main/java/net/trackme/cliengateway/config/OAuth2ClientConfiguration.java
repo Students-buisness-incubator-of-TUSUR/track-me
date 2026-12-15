@@ -51,6 +51,9 @@ public class OAuth2ClientConfiguration {
     @org.springframework.beans.factory.annotation.Value("${app.google.enabled:false}")
     private boolean googleSsoEnabled;
 
+    @org.springframework.beans.factory.annotation.Value("${BACKEND_URI:}")
+    private String backendUri;
+
     private static final String ATTR_EMAIL = "email";
 
     private final ReactiveClientRegistrationRepository clientRegistrationRepository;
@@ -84,7 +87,8 @@ public class OAuth2ClientConfiguration {
                                 .anyExchange().authenticated())
                 .oauth2Login(oauth2Login -> {
                         oauth2Login.authorizationRequestResolver(
-                                new CustomAuthorizationRequestResolver(clientRegistrationRepository, yandexSsoEnabled, googleSsoEnabled));
+                                new CustomAuthorizationRequestResolver(
+                                        clientRegistrationRepository, yandexSsoEnabled, googleSsoEnabled, backendUri));
                         oauth2Login.authenticationSuccessHandler(authenticationSuccessHandler);
                 })
                 .oauth2Client(withDefaults())
