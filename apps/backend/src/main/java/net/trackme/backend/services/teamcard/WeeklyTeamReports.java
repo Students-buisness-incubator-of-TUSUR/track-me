@@ -8,10 +8,12 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.trackme.backend.configuration.AppProperties;
 import net.trackme.backend.domain.WeeklyTeamReport;
 import net.trackme.backend.messaging.TeamCardLowGradeSummaryEvent;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
@@ -32,6 +34,7 @@ public class WeeklyTeamReports {
     private final WeeklyTeamReportRepository reports;
     private final PlatformTransactionManager transactions;
     private final OrganizationContext organizationContext;
+    private final AppProperties appProperties;
 
     public enum Kind {
         LOW_GRADE, MISSED_MEETINGS
@@ -68,12 +71,12 @@ public class WeeklyTeamReports {
 
     public void archiveLowGrade(Instant runAt, List<TeamCardLowGradeSummaryEvent> rows) {
         archive(Kind.LOW_GRADE, runAt, rows, TeamCardLowGradeSummaryEvent::organizationId,
-                WeeklyTeamReports::lowGradeCsv);
+                this::lowGradeCsv);
     }
 
     public void archiveMissedMeetings(Instant runAt, List<TeamCardSummaryEvent> rows) {
         archive(Kind.MISSED_MEETINGS, runAt, rows, TeamCardSummaryEvent::organizationId,
-                WeeklyTeamReports::missedMeetingsCsv);
+                this::missedMeetingsCsv);
     }
 
     private <T> void archive(Kind kind, Instant runAt, List<T> rows,
@@ -105,26 +108,34 @@ public class WeeklyTeamReports {
         return kind.name() + ":" + week;
     }
 
-    public static String lowGradeCsv(List<TeamCardLowGradeSummaryEvent> rows) {
+    public String lowGradeCsv(List<TeamCardLowGradeSummaryEvent> rows) {
         if (rows.isEmpty()) {
             return "";
         }
         var csv = new StringJoiner("\r\n", "\uFEFF", "\r\n");
-        csv.add("Команда;Поток;Трекер;Средний рейтинг");
+        csv.add("Команда;Поток;Трекер;Средний рейтинг;Ссылка на команду");
         rows.forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
-                row.trackerFullName(), row.averageGrade().toPlainString())));
+                row.trackerFullName(), row.averageGrade().toPlainString(), teamLink(row.teamCardId()))));
         return csv.toString();
     }
 
-    public static String missedMeetingsCsv(List<TeamCardSummaryEvent> rows) {
+    public String missedMeetingsCsv(List<TeamCardSummaryEvent> rows) {
         if (rows.isEmpty()) {
             return "";
         }
         var csv = new StringJoiner("\r\n", "\uFEFF", "\r\n");
-        csv.add("Команда;Поток;Трекер;Номер встречи;Ссылка");
+        csv.add("Команда;Поток;Трекер;Номер встречи;Ссылка;Ссылка на команду");
         rows.forEach(row -> csv.add(line(row.teamCardName(), row.streamName(),
-                row.trackerFullName(), row.meetingNumber(), row.meetingLink())));
+                row.trackerFullName(), row.meetingNumber(), row.meetingLink(), teamLink(row.teamCardId()))));
         return csv.toString();
+    }
+
+    private String teamLink(UUID id) {
+        if (id == null) {
+            return "";
+        }
+        var base = appProperties.getAppUrl();
+        return base + (base.endsWith("/") ? "" : "/") + "teamcard/" + id;
     }
 
     private static String line(String... cells) {
