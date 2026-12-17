@@ -43,6 +43,7 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
     private static final Sort DEFAULT_SORT = DEFAULT_GROUP_BY_SORT.and(DEFAULT_INNER_SORT);
 
     private final MeetingRepository meetingRepository;
+    private final ReportCalendar reportCalendar;
     private final MeetingMapper meetingMapper;
     private final MeetingsReportExcelGenerator excelGenerator;
 
@@ -129,7 +130,8 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
     }
 
     private Specification<Meeting> buildBaseSpec(UUID streamId, List<Filter> filters) {
-        Specification<Meeting> spec = belongsToStream(streamId).and(withFilters(filters));
+        Specification<Meeting> spec = belongsToStream(streamId).and(withFilters(filters))
+                .and(reportCalendar.included(streamId));
         var organizationId = OrganizationContext.getOrganizationId();
         if (organizationId.isPresent() && !OrganizationContext.isOverlord()) {
             spec = spec.and(organizationEquals(organizationId.get()));

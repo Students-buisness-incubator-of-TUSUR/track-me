@@ -35,6 +35,42 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
     @Autowired
     private StreamRepository streamRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void excludesOnlyCompletedMeetingsStrictlyBetweenStages() {
+        var day = java.time.LocalDate.of(2027, 1, 4);
+        stream2024.setTrackingStages(java.util.List.of(
+                new net.trackme.backend.domain.TrackingStage(day, day.plusDays(2)),
+                new net.trackme.backend.domain.TrackingStage(day.plusDays(5), day.plusDays(8))));
+        streamRepository.saveAndFlush(stream2024);
+        saveTeamCard("gap-user", "Gap test", 0.5, stream2024);
+        teamCardsRepository.flush();
+        var card = teamCardsRepository.findByUsername("gap-user").getFirst();
+        jdbc.execute("create schema if not exists meeting_service");
+        jdbc.execute("""
+                create table if not exists meeting_service.meeting (
+                    id uuid primary key, team_card_id uuid, start_date timestamptz, status varchar(32))
+                """);
+        for (int offset = 2; offset <= 5; offset++) {
+            var id = java.util.UUID.randomUUID();
+            var time = day.plusDays(offset).atStartOfDay(java.time.ZoneId.of("Asia/Tomsk"));
+            jdbc.update("insert into meeting_service.meeting (id, team_card_id, start_date, status) values (?,?,?,?)",
+                    id, card.getId(), time.toOffsetDateTime(), offset == 4 ? "SCHEDULED" : "COMPLETED");
+            if (offset != 4) {
+                jdbc.update("insert into meeting_grade (id, team_card_id, meeting_id, grade) values (?,?,?,?)",
+                        java.util.UUID.randomUUID(), card.getId(), id, offset == 3 ? 0 : 1);
+            }
+        }
+        Specification<TeamCard> filter = (root, query, cb) -> cb.equal(root.get("id"), card.getId());
+        var changes = teamCardsRepository.reportAdjustments(filter);
+        assertThat(changes.get(card.getId()).excluded()).isEqualTo(1);
+        assertThat(changes.get(card.getId()).grade()).isEqualByComparingTo("1.00");
+        assertThat(teamCardsRepository.getAverageGradesByUser(filter, changes)).containsEntry("gap-user", 1.0);
+        assertThat(card.getAverageGrade()).isEqualByComparingTo("0.5");
+    }
+
     private Stream stream2024;
     private Stream stream2025;
 

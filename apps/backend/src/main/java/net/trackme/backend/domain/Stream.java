@@ -86,9 +86,11 @@ public class Stream {
         this.ntiMarkets.addAll(ntiMarkets);
     }
 
+    public StreamStatus getStatus() {
+        return StreamStatus.on(startDate, endDate, LocalDate.now());
+    }
+
     public boolean isActive() {
-        var today = LocalDate.now();
-        return (startDate == null || !startDate.isAfter(today))
-                && (endDate == null || !endDate.isBefore(today));
+        return getStatus() == StreamStatus.ACTIVE;
     }
 }

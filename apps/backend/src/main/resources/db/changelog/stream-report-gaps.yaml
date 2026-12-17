@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: stream-report-gaps
+      author: trackme
+      changes:
+        - createView:
+            viewName: stream_report_gap
+            selectQuery: |
+              WITH stages AS (
+                SELECT s.id AS stream_id,
+                       CAST(translate(stage ->> 'startDate', ',[] ', '-') AS date) AS start_day,
+                       CAST(translate(stage ->> 'endDate', ',[] ', '-') AS date) AS end_day
+                FROM stream s
+                CROSS JOIN LATERAL jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(s.tracking_stages) = 'array'
+                       THEN s.tracking_stages ELSE '[]'::jsonb END
+                ) AS item(stage)
+              )
+              SELECT stream_id, first_day, next_start
+              FROM (
+                SELECT stream_id, end_day + 1 AS first_day,
+                       lead(start_day) OVER (PARTITION BY stream_id ORDER BY start_day) AS next_start
+                FROM stages
+              ) intervals
+              WHERE first_day < next_start
+      rollback:
+        - dropView:
+            viewName: stream_report_gap

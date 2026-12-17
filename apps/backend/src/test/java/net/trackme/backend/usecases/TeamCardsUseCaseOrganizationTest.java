@@ -68,8 +68,9 @@ class TeamCardsUseCaseOrganizationTest {
     var dto = mock(TeamCardCreateDto.class);
     when(dto.ntiMarketIds()).thenReturn(List.of());
     var stream = stream();
+    stream.setStartDate(java.time.LocalDate.now().plusDays(10));
     var entity = new TeamCard();
-    when(streamService.findActive(STREAM_ID)).thenReturn(stream);
+    when(streamService.getById(STREAM_ID)).thenReturn(stream);
     when(teamCardMapper.mapToEntity(dto)).thenReturn(entity);
     when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
     when(teamCardsService.createTeamCard(entity)).thenReturn(entity);
@@ -87,7 +88,7 @@ class TeamCardsUseCaseOrganizationTest {
     when(dto.ntiMarketIds()).thenReturn(List.of());
     var stream = new Stream();
     var entity = new TeamCard();
-    when(streamService.findActive(STREAM_ID)).thenReturn(stream);
+    when(streamService.getById(STREAM_ID)).thenReturn(stream);
     when(teamCardMapper.mapToEntity(dto)).thenReturn(entity);
     when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
     when(teamCardsService.createTeamCard(entity)).thenReturn(entity);
@@ -163,6 +164,16 @@ class TeamCardsUseCaseOrganizationTest {
 
     assertThat(count).isEqualTo(3);
     verify(organizationContext).checkOrganizationAccess(ORGANIZATION_ID);
+  }
+
+  @Test
+  void completedStreamRejectsNewTeam() {
+    var stream = stream();
+    stream.setEndDate(java.time.LocalDate.now().minusDays(1));
+    when(streamService.getById(STREAM_ID)).thenReturn(stream);
+    org.junit.jupiter.api.Assertions.assertThrows(
+        net.trackme.backend.services.stream.ActiveStreamNotFoundException.class,
+        () -> useCase.createTeamCard(mock(TeamCardCreateDto.class), STREAM_ID, authentication("tracker")));
   }
 
   private static Stream stream() {
