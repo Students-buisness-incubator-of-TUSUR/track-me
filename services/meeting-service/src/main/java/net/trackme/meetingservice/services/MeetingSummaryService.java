@@ -1,6 +1,7 @@
 package net.trackme.meetingservice.services;
 
 import lombok.RequiredArgsConstructor;
+import net.trackme.meetingservice.services.report.ReportCalendar;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.meetingservice.configuration.AppProperties;
 import net.trackme.meetingservice.dao.MeetingRepository;
@@ -38,6 +39,7 @@ public class MeetingSummaryService {
      * Репозиторий встреч.
      */
     private final MeetingRepository meetingRepository;
+    private final ReportCalendar reportCalendar;
 
     /**
      * Отправитель сообщений.
@@ -82,7 +84,7 @@ public class MeetingSummaryService {
         Specification<Meeting> isOverdue = MeetingSpecification.startDateBefore(now);
 
         Specification<Meeting> statusCondition = isCancelled.or(isScheduled.and(isOverdue));
-        Specification<Meeting> spec = period.and(statusCondition);
+        Specification<Meeting> spec = period.and(statusCondition).and(reportCalendar.included(null));
 
         List<Meeting> meetings = meetingRepository.findAll(spec);
         List<MeetingSummaryEvent> meetingSummaryEvents = new ArrayList<>();

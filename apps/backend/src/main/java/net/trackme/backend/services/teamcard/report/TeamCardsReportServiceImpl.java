@@ -25,6 +25,8 @@ import java.math.RoundingMode;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import net.trackme.backend.repos.TeamCardsRepositoryCustom.Adjustment;
 import java.util.stream.IntStream;
 
 import static net.trackme.backend.domain.spec.TeamCardSpecification.*;
@@ -53,7 +55,7 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
     public List<TeamCardReportRecordDto> getReportRecords(List<Filter> filters) {
         var queryContext = prepareReportQueryContext(filters);
         var allCards = teamCardsRepository.findAll(queryContext.fetchSpec(), DEFAULT_REPORT_SORT);
-        return mapAndEnrichToDto(allCards, queryContext.gradeByUser());
+        return mapAndEnrichToDto(allCards, queryContext);
     }
 
     @Override
@@ -74,7 +76,7 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
             return Page.empty(effectivePageable);
         }
 
-        var enrichedContent = mapAndEnrichToDto(cardPage.getContent(), queryContext.gradeByUser());
+        var enrichedContent = mapAndEnrichToDto(cardPage.getContent(), queryContext);
         return new PageImpl<>(enrichedContent, effectivePageable, cardPage.getTotalElements());
     }
 
@@ -95,7 +97,7 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
                     if (cardPage.isEmpty()) {
                         return List.<TeamCardReportRecordDto>of();
                     }
-                    return mapAndEnrichToDto(cardPage.getContent(), queryContext.gradeByUser());
+                    return mapAndEnrichToDto(cardPage.getContent(), queryContext);
                 })
                 .takeWhile(batch -> !batch.isEmpty())
                 .flatMap(Collection::stream)
@@ -138,13 +140,15 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
      * Вспомогательный контекст для агрегации данных отчёта.
      * Хранит спецификацию для выборки карточек и мапу средних оценок.
      *
+     * @param changes корректировки только для команд со встречами в перерыве
      * @param fetchSpec   спецификация для выборки {@link TeamCard} с необходимыми связями (Fetch JOIN)
      * @param gradeByUser мапа, где ключ — имя пользователя (трекера), значение — средняя оценка его команд
      */
     private record ReportQueryContext(
             Specification<TeamCard> baseSpec,
             Specification<TeamCard> fetchSpec,
-            Map<String, Double> gradeByUser
+            Map<String, Double> gradeByUser,
+            Map<UUID, Adjustment> changes
     ) {}
 
     /**
@@ -157,9 +161,12 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
      */
     private ReportQueryContext prepareReportQueryContext(List<Filter> filters) {
         var baseSpec = buildTeamCardSpecForReport(filters);
-        var gradeByUser = teamCardsRepository.getAverageGradesByUser(baseSpec);
+        var changes = teamCardsRepository.reportAdjustments(baseSpec);
+        var gradeByUser = changes.isEmpty()
+                ? teamCardsRepository.getAverageGradesByUser(baseSpec)
+                : teamCardsRepository.getAverageGradesByUser(baseSpec, changes);
         var fetchSpec = baseSpec.and(withFetchJoins());
-        return new ReportQueryContext(baseSpec, fetchSpec, gradeByUser);
+        return new ReportQueryContext(baseSpec, fetchSpec, gradeByUser, changes);
     }
 
     /**
@@ -167,16 +174,21 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
      * и обогащает каждую запись средней оценкой пользователя (трекера).
      *
      * @param teamCards   коллекция сущностей карточек команд
-     * @param gradeByUser мапа со средними оценками трекеров (рассчитывается заранее для всей выборки)
+     * @param context оценки и поправки для текущей выборки
      * @return список готовых к отправке клиенту {@link TeamCardReportRecordDto}
      */
     private List<TeamCardReportRecordDto> mapAndEnrichToDto(
             Collection<TeamCard> teamCards,
-            Map<String, Double> gradeByUser) {
+            ReportQueryContext context) {
 
         return teamCards.stream()
                 .map(teamCardMapper::mapToReportDto)
-                .map(record -> applyUserGrade(record, gradeByUser))
+                .map(record -> {
+                    var change = record.teamId() == null ? null : context.changes().get(record.teamId());
+                    return change == null ? record
+                            : record.excludingGapMeetings(change.excluded(), change.grade());
+                })
+                .map(record -> applyUserGrade(record, context.gradeByUser()))
                 .toList();
     }
 

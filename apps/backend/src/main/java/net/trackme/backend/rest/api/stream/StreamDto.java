@@ -3,6 +3,7 @@ package net.trackme.backend.rest.api.stream;
 import io.swagger.v3.oas.annotations.media.Schema;
 import net.trackme.backend.rest.api.dto.NTIMarketDto;
 
+import net.trackme.backend.domain.StreamStatus;
 import net.trackme.backend.domain.TrackingStage;
 
 import java.time.LocalDate;
@@ -25,6 +26,8 @@ public record StreamDto(
     String description,
     @Schema(description = "Признак активности потока")
     Boolean active,
+    @Schema(description = "Статус потока на текущую дату")
+    StreamStatus status,
     @Schema(description = "Дата начала трека")
     LocalDate trackStartDate,
     @Schema(description = "Количество встреч на команду в потоке")

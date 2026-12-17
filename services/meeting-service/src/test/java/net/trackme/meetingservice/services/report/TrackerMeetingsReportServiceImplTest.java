@@ -39,6 +39,12 @@ import static org.mockito.Mockito.*;
 class TrackerMeetingsReportServiceImplTest {
 
     @Mock private MeetingRepository meetingRepository;
+    @Mock private ReportCalendar reportCalendar;
+
+    @org.junit.jupiter.api.BeforeEach
+    void useCalendarWithoutBreaks() {
+        lenient().when(reportCalendar.included(any())).thenReturn((root, query, cb) -> cb.conjunction());
+    }
     @Mock private MeetingMapper meetingMapper;
     @Mock private TrackerMeetingsReportExcelGenerator excelGenerator;
 

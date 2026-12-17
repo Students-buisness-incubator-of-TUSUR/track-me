@@ -3,6 +3,8 @@ package net.trackme.backend.usecases;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import net.trackme.backend.domain.Stream;
+import net.trackme.backend.domain.StreamStatus;
+import net.trackme.backend.services.stream.ActiveStreamNotFoundException;
 import net.trackme.backend.domain.TeamCard;
 import net.trackme.backend.mapping.TeamCardMapper;
 import net.trackme.backend.models.TeamCardStatus;
@@ -63,7 +65,10 @@ public class TeamCardsUseCase {
         var username = authentication.getName();
         var ntiMarketIds = teamCardDto.ntiMarketIds();
 
-        var stream = streamService.findActive(streamId);
+        var stream = streamService.getById(streamId);
+        if (stream.getStatus() == StreamStatus.COMPLETED) {
+            throw new ActiveStreamNotFoundException(streamId);
+        }
         organizationContext.checkOrganizationAccess(stream.getOrganizationId());
         var teamCardEntity = teamCardMapper.mapToEntity(teamCardDto);
         var ntiMarkets = ntiMarketService.getNtiMarkets(ntiMarketIds);

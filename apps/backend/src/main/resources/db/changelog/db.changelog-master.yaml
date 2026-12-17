@@ -46,3 +46,5 @@ databaseChangeLog:
       file: db/changelog/weekly-team-report.yaml
   - include:
       file: db/changelog/stream-tracking-stages.yaml
+  - include:
+      file: db/changelog/stream-report-gaps.yaml

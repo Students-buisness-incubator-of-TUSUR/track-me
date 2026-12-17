@@ -13,6 +13,7 @@ import org.mapstruct.*;
 public interface StreamMapper {
 
     @Mapping(target = "active", expression = "java( entity.isActive() )")
+    @Mapping(target = "status", source = "status")
     StreamDto mapToDto(Stream entity);
 
     @Mapping(target = "ntiMarkets", ignore = true)

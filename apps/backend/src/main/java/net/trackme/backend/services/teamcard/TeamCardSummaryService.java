@@ -163,9 +163,18 @@ public class TeamCardSummaryService {
     private List<TeamCardLowGradeSummaryEvent> buildTeamCardLowGradeSummaryEvents(List<TeamCard> batch) {
         List<TeamCardLowGradeSummaryEvent> teamCardLowGradeSummaryEvents = new ArrayList<>();
 
+        if (batch.isEmpty()) {
+            return List.of();
+        }
+        var ids = batch.stream().map(TeamCard::getId).toList();
+        var changes = teamCardsRepository.reportAdjustments((root, query, cb) -> root.get("id").in(ids));
+        java.util.function.Function<TeamCard, BigDecimal> grade = card -> {
+            var adjusted = changes.get(card.getId());
+            return adjusted == null ? card.getAverageGrade() : adjusted.grade();
+        };
         var teamCards = batch.stream()
                 .filter(teamCard -> !Boolean.TRUE.equals(teamCard.getPassive()))
-                .filter(teamCard -> teamCard.getAverageGrade()
+                .filter(teamCard -> grade.apply(teamCard)
                         .compareTo(BigDecimal.valueOf(LOW_GRADE)) <= 0)
                 .toList();
 
@@ -178,7 +187,7 @@ public class TeamCardSummaryService {
 
         for (var teamCard : teamCards) {
             log.info("Processing teamCard: name={}, avgGrade={}, trackerFullName={}",
-                teamCard.getName(), teamCard.getAverageGrade(), teamCard.getTrackerFullName());
+                teamCard.getName(), grade.apply(teamCard), teamCard.getTrackerFullName());
 
             getStreamByTeamCard(teamCard).ifPresentOrElse(stream -> {
                 String trackerFullName = teamCard.getTrackerFullName() != null
@@ -187,12 +196,12 @@ public class TeamCardSummaryService {
 
                 log.info("Adding to summary: stream={}, team={}, tracker={}, grade={}",
                     stream.getName(), teamCard.getName(), trackerFullName,
-                    teamCard.getAverageGrade());
+                    grade.apply(teamCard));
 
                 TeamCardLowGradeSummaryEvent event = TeamCardLowGradeSummaryEvent.builder()
                         .teamCardName(teamCard.getName())
                         .streamName(stream.getName())
-                        .averageGrade(teamCard.getAverageGrade())
+                        .averageGrade(grade.apply(teamCard))
                         .trackerFullName(trackerFullName)
                         .organizationId(resolveOrganizationId(teamCard, stream))
                         .organizationName(resolveOrganizationName(teamCard, stream))
