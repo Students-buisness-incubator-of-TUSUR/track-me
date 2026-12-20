@@ -5,6 +5,7 @@ import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
 import net.trackme.backend.messaging.TeamCardLowGradeSummaryEvent;
 import net.trackme.backend.repos.TeamCardsRepository;
+import net.trackme.backend.repos.TeamCardsRepositoryCustom.Adjustment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,14 +23,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -113,6 +117,25 @@ class TeamCardLowGradeSummaryTest {
     }
 
     @Test
+    void summaryUsesGradeAfterRemovingMeetingsBetweenStages() {
+        var excluded = team("Above threshold after correction", "0.1", false);
+        excluded.setId(UUID.randomUUID());
+        var included = team("Below threshold after correction", "0.8", false);
+        included.setId(UUID.randomUUID());
+        var correctedGrade = new BigDecimal("0.20");
+        givenTeams(List.of(excluded, included));
+        when(teamCardsRepository.reportAdjustments(any())).thenReturn(Map.of(
+                excluded.getId(), new Adjustment(1, new BigDecimal("0.50")),
+                included.getId(), new Adjustment(1, correctedGrade)));
+
+        summaryService.reportAboutTeamCardLowGrades();
+
+        verify(teamCardEventsProducer).sendTeamCardLowGradeSummaryEvent(eventsCaptor.capture());
+        assertEquals(List.of(included.getName()), eventTeamNames());
+        assertEquals(correctedGrade, eventsCaptor.getValue().getFirst().averageGrade());
+    }
+
+    @Test
     void restoredTeam_participatesInNextSummary() {
         var restoredTeam = team("Restored", "0.1", true);
         givenTeams(List.of(restoredTeam));
@@ -167,6 +190,7 @@ class TeamCardLowGradeSummaryTest {
         var order = inOrder(teamCardsRepository, teamCardEventsProducer, entityManager);
         for (int page = 0; page < 3; page++) {
             order.verify(teamCardsRepository).findAllBy(firstPage.withPage(page));
+            order.verify(teamCardsRepository).reportAdjustments(any());
             order.verify(entityManager).clear();
         }
         order.verify(teamCardEventsProducer)
@@ -223,8 +247,10 @@ class TeamCardLowGradeSummaryTest {
 
         var order = inOrder(teamCardsRepository, teamCardEventsProducer, entityManager);
         order.verify(teamCardsRepository).findAllBy(firstPage);
+        order.verify(teamCardsRepository).reportAdjustments(any());
         order.verify(entityManager).clear();
         order.verify(teamCardsRepository).findAllBy(firstPage.next());
+        order.verify(teamCardsRepository).reportAdjustments(any());
         order.verify(entityManager).clear();
         order.verify(teamCardEventsProducer).sendTeamCardLowGradeSummaryEvent(eventsCaptor.capture());
         verifyNoMoreInteractions(teamCardsRepository, teamCardEventsProducer, entityManager);
@@ -276,6 +302,7 @@ class TeamCardLowGradeSummaryTest {
 
         verify(teamCardsRepository).findAllBy(firstPage);
         verify(teamCardsRepository).findAllBy(firstPage.next());
+        verify(teamCardsRepository, times(2)).reportAdjustments(any());
         verifyNoMoreInteractions(teamCardsRepository);
         verifyNoInteractions(teamCardEventsProducer);
     }
@@ -287,6 +314,7 @@ class TeamCardLowGradeSummaryTest {
         summaryService.reportAboutTeamCardLowGrades();
 
         verify(teamCardsRepository).findAllBy(PageRequest.of(0, 10, Sort.by("id")));
+        verify(teamCardsRepository).reportAdjustments(any());
         verifyNoMoreInteractions(teamCardsRepository);
         verify(teamCardEventsProducer).sendTeamCardLowGradeSummaryEvent(eventsCaptor.capture());
         assertEquals(10, eventsCaptor.getValue().size());

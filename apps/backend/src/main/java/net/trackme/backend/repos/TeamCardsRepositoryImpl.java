@@ -68,21 +68,22 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
 
     @Override
     public Map<UUID, Adjustment> reportAdjustments(Specification<TeamCard> spec) {
-        // Only teams linked to streams with an actual break need corrections.
-        var candidates = entityManager.createNativeQuery("""
-                select distinct sc.team_id from stream_team_card sc
-                join stream_report_gap g on g.stream_id = sc.stream_id
-                """, UUID.class).getResultList();
-        if (candidates.isEmpty()) {
+        var hasGaps = entityManager.createNativeQuery(
+                "select exists (select 1 from {h-schema}stream_report_gap)", Boolean.class)
+                .getSingleResult();
+        if (Boolean.FALSE.equals(hasGaps)) {
             return Map.of();
         }
         var cb = entityManager.getCriteriaBuilder();
         var query = cb.createQuery(UUID.class);
         var root = query.from(TeamCard.class);
         query.select(root.get("id")).distinct(true);
-        var predicate = spec.toPredicate(root, query, cb);
-        var staged = root.get("id").in(candidates);
-        query.where(predicate == null ? staged : cb.and(predicate, staged));
+        if (spec != null) {
+            var predicate = spec.toPredicate(root, query, cb);
+            if (predicate != null) {
+                query.where(predicate);
+            }
+        }
         var ids = entityManager.createQuery(query).getResultList();
         var changes = new HashMap<UUID, Adjustment>();
         for (int i = 0; i < ids.size(); i += 500) {
@@ -95,22 +96,22 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
         if (!meetingSchema.matches("[A-Za-z_][A-Za-z_0-9]*")) {
             throw new IllegalArgumentException("Invalid meeting schema");
         }
-        // Match the first stream used by TeamCardMapper (@OrderBy startDate DESC).
         var sql = """
-                with selected as (
-                    select distinct on (sc.team_id) sc.team_id, sc.stream_id
-                    from stream_team_card sc join stream s on s.id = sc.stream_id
-                    where sc.team_id in (:ids)
-                    order by sc.team_id, s.start_date desc, sc.stream_id
-                ), excluded as (
+                with excluded as (
                     select m.team_card_id, m.id, m.status
-                    from selected t join stream_report_gap g on g.stream_id = t.stream_id
-                    join %s.meeting m on m.team_card_id = t.team_id
-                    where m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
-                      and m.start_date < (cast(g.next_start as timestamp) at time zone 'Asia/Tomsk')
+                    from %1$s.meeting m
+                    where m.team_card_id in (:ids)
+                      and exists (
+                          select 1
+                          from %1$s.meeting_stream ms
+                          join {h-schema}stream_report_gap g on g.stream_id = ms.stream_id
+                          where ms.meeting_id = m.id
+                            and m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
+                            and m.start_date < (cast(g.next_start as timestamp) at time zone 'Asia/Tomsk')
+                      )
                 )
                 select e.team_card_id, count(*) filter (where e.status = 'COMPLETED'),
-                       coalesce((select round(avg(mg.grade), 2) from meeting_grade mg
+                       coalesce((select round(avg(mg.grade), 2) from {h-schema}meeting_grade mg
                                  where mg.team_card_id = e.team_card_id
                                  and not exists (select 1 from excluded x where x.id = mg.meeting_id)), 0)
                 from excluded e group by e.team_card_id
