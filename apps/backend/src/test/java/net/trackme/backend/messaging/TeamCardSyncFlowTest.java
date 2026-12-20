@@ -116,6 +116,7 @@ class TeamCardSyncFlowTest {
                 "meeting-link",
                 "Иванов Иван Иванович",
                 null,
+                null,
                 null
         ));
 
@@ -136,6 +137,7 @@ class TeamCardSyncFlowTest {
                 "stream-name",
                 BigDecimal.ONE,
                 "Иванов Иван Иванович",
+                null,
                 null,
                 null
         ));
