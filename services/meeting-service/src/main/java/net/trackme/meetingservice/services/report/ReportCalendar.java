@@ -20,7 +20,7 @@ public class ReportCalendar {
     private final String select;
 
     public ReportCalendar(JdbcTemplate jdbc, @Value("${BACKEND_DB_SCHEMA:backend}") String schema) {
-        if (!schema.matches("[A-Za-z_][A-Za-z_0-9]*")) {
+        if (!schema.matches("[A-Za-z_]\\w*")) {
             throw new IllegalArgumentException("Invalid backend schema");
         }
         this.jdbc = jdbc;

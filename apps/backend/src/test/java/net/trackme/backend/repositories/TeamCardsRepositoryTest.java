@@ -24,7 +24,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "MEETING_DB_SCHEMA=meeting_report_test")
 @Transactional
 @ActiveProfiles("test")
 class TeamCardsRepositoryTest extends AbstractIntegrationTest {
@@ -48,21 +48,21 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         saveTeamCard("gap-user", "Gap test", 0.5, stream2024, stream2025);
         teamCardsRepository.flush();
         var card = teamCardsRepository.findByUsername("gap-user").getFirst();
-        jdbc.execute("create schema if not exists meeting_service");
+        jdbc.execute("create schema if not exists meeting_report_test");
         jdbc.execute("""
-                create table if not exists meeting_service.meeting (
+                create table if not exists meeting_report_test.meeting (
                     id uuid primary key, team_card_id uuid, start_date timestamptz, status varchar(32))
                 """);
         jdbc.execute("""
-                create table if not exists meeting_service.meeting_stream (
+                create table if not exists meeting_report_test.meeting_stream (
                     meeting_id uuid not null, stream_id uuid not null, primary key (meeting_id, stream_id))
                 """);
         for (int offset = 2; offset <= 5; offset++) {
             var id = java.util.UUID.randomUUID();
             var time = day.plusDays(offset).atStartOfDay(java.time.ZoneId.of("Asia/Tomsk"));
-            jdbc.update("insert into meeting_service.meeting (id, team_card_id, start_date, status) values (?,?,?,?)",
+            jdbc.update("insert into meeting_report_test.meeting (id, team_card_id, start_date, status) values (?,?,?,?)",
                     id, card.getId(), time.toOffsetDateTime(), offset == 4 ? "SCHEDULED" : "COMPLETED");
-            jdbc.update("insert into meeting_service.meeting_stream (meeting_id, stream_id) values (?,?)",
+            jdbc.update("insert into meeting_report_test.meeting_stream (meeting_id, stream_id) values (?,?)",
                     id, stream2024.getId());
             if (offset != 4) {
                 jdbc.update("insert into backend.meeting_grade (id, team_card_id, meeting_id, grade) values (?,?,?,?)",
@@ -71,19 +71,23 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         }
         var otherMeeting = java.util.UUID.randomUUID();
         var duringGap = day.plusDays(3).atStartOfDay(java.time.ZoneId.of("Asia/Tomsk")).toOffsetDateTime();
-        jdbc.update("insert into meeting_service.meeting (id, team_card_id, start_date, status) values (?,?,?,?)",
+        jdbc.update("insert into meeting_report_test.meeting (id, team_card_id, start_date, status) values (?,?,?,?)",
                 otherMeeting, card.getId(), duringGap, "COMPLETED");
-        jdbc.update("insert into meeting_service.meeting_stream (meeting_id, stream_id) values (?,?)",
+        jdbc.update("insert into meeting_report_test.meeting_stream (meeting_id, stream_id) values (?,?)",
                 otherMeeting, stream2025.getId());
         jdbc.update("insert into backend.meeting_grade (id, team_card_id, meeting_id, grade) values (?,?,?,?)",
                 java.util.UUID.randomUUID(), card.getId(), otherMeeting, 2);
 
         Specification<TeamCard> filter = (root, query, cb) -> cb.equal(root.get("id"), card.getId());
+        var originalSearchPath = jdbc.queryForObject("select current_setting('search_path')", String.class);
         var changes = teamCardsRepository.reportAdjustments(filter);
+        assertThat(jdbc.queryForObject("select current_setting('search_path')", String.class))
+                .isEqualTo(originalSearchPath);
         assertThat(changes.get(card.getId()).excluded()).isEqualTo(1);
         assertThat(changes.get(card.getId()).grade()).isEqualByComparingTo("1.33");
         assertThat(teamCardsRepository.getAverageGradesByUser(filter, changes)).containsEntry("gap-user", 1.33);
         assertThat(card.getAverageGrade()).isEqualByComparingTo("0.5");
+        assertThat(teamCardsRepository.reportAdjustments((root, query, cb) -> cb.disjunction())).isEmpty();
     }
 
     private Stream stream2024;

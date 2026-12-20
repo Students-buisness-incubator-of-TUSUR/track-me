@@ -17,6 +17,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.UUID;
@@ -28,6 +29,9 @@ import java.util.stream.Collectors;
 public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
     @Value("${MEETING_DB_SCHEMA:meeting_service}")
     private String meetingSchema;
+
+    @Value("${BACKEND_DB_SCHEMA:backend}")
+    private String backendSchema;
 
     private static final String USERNAME_FIELD = "username";
 
@@ -67,6 +71,7 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<UUID, Adjustment> reportAdjustments(Specification<TeamCard> spec) {
         var hasGaps = entityManager.createNativeQuery(
                 "select exists (select 1 from {h-schema}stream_report_gap)", Boolean.class)
@@ -85,25 +90,38 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
             }
         }
         var ids = entityManager.createQuery(query).getResultList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+
+        var previousSearchPath = entityManager.createNativeQuery(
+                "select current_setting('search_path')", String.class).getSingleResult();
+        // Make both schemas available only for this transaction.
+        entityManager.createNativeQuery("""
+                        select set_config('search_path',
+                            quote_ident(:meetingSchema) || ', ' || quote_ident(:backendSchema) || ', pg_temp', true)
+                        """, String.class)
+                .setParameter("meetingSchema", meetingSchema)
+                .setParameter("backendSchema", backendSchema)
+                .getSingleResult();
         var changes = new HashMap<UUID, Adjustment>();
         for (int i = 0; i < ids.size(); i += 500) {
             loadAdjustments(ids.subList(i, Math.min(i + 500, ids.size())), changes);
         }
+        entityManager.createNativeQuery("select set_config('search_path', :path, true)", String.class)
+                .setParameter("path", previousSearchPath).getSingleResult();
         return changes;
     }
 
     private void loadAdjustments(List<UUID> ids, Map<UUID, Adjustment> changes) {
-        if (!meetingSchema.matches("[A-Za-z_][A-Za-z_0-9]*")) {
-            throw new IllegalArgumentException("Invalid meeting schema");
-        }
-        var sql = """
+        var rows = entityManager.createNativeQuery("""
                 with excluded as (
                     select m.team_card_id, m.id, m.status
-                    from %1$s.meeting m
+                    from meeting m
                     where m.team_card_id in (:ids)
                       and exists (
                           select 1
-                          from %1$s.meeting_stream ms
+                          from meeting_stream ms
                           join {h-schema}stream_report_gap g on g.stream_id = ms.stream_id
                           where ms.meeting_id = m.id
                             and m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
@@ -115,8 +133,7 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
                                  where mg.team_card_id = e.team_card_id
                                  and not exists (select 1 from excluded x where x.id = mg.meeting_id)), 0)
                 from excluded e group by e.team_card_id
-                """.formatted(meetingSchema);
-        var rows = entityManager.createNativeQuery(sql, Object[].class)
+                """, Object[].class)
                 .setParameter("ids", ids).getResultList();
         for (Object value : rows) {
             var row = (Object[]) value;
