@@ -29,16 +29,53 @@ class ReportCalendarTest extends AbstractIntegrationTest {
         var first = OffsetDateTime.parse("2027-01-07T00:00:00+07:00");
         for (var date : java.util.List.of(first.minusSeconds(1), first, first.plusDays(2).minusSeconds(1),
                 first.plusDays(2))) {
-            var meeting = new Meeting();
-            meeting.setTeamCardId(UUID.randomUUID());
-            meeting.getStreamIds().add(stream);
-            meeting.setStatus(MeetingStatus.COMPLETED);
-            meeting.setStartDate(date);
-            meetings.save(meeting);
+            var team = UUID.randomUUID();
+            assignTeam(team, stream);
+            saveMeeting(team, stream, date);
         }
         var all = belongsToStream(stream);
         assertEquals(2, meetings.count(all.and(calendar.included(stream))));
         assertEquals(2, meetings.count(all.and(calendar.included(null))));
         assertEquals(4, meetings.count(all));
+    }
+
+    @Test
+    void transferUsesTheNewCalendarBeforeMeetingMetadataIsUpdated() {
+        var oldStream = UUID.randomUUID();
+        var newStream = UUID.randomUUID();
+        var team = UUID.randomUUID();
+        assignTeam(team, oldStream);
+        addGap(oldStream);
+        saveMeeting(team, oldStream, OffsetDateTime.parse("2027-01-07T10:00:00+07:00"));
+        var forTeam = net.trackme.meetingservice.entities.MeetingSpecification.teamCardIdEquals(team);
+        assertEquals(0, meetings.count(forTeam.and(calendar.included(null))));
+
+        jdbc.update("update backend.stream_team_card set stream_id = ? where team_id = ?", newStream, team);
+
+        assertEquals(1, meetings.count(forTeam.and(calendar.included(null))));
+        assertEquals(1, meetings.count(forTeam.and(calendar.included(newStream))));
+        assertEquals(0, meetings.count(forTeam.and(calendar.included(oldStream))));
+
+        addGap(newStream);
+        assertEquals(0, meetings.count(forTeam.and(calendar.included(null))));
+        assertEquals(0, meetings.count(forTeam.and(calendar.included(newStream))));
+    }
+
+    private void assignTeam(UUID team, UUID stream) {
+        jdbc.update("insert into backend.stream_team_card (team_id, stream_id) values (?, ?)", team, stream);
+    }
+
+    private void addGap(UUID stream) {
+        jdbc.update("insert into backend.stream_report_gap values (?, date '2027-01-07', date '2027-01-09')",
+                stream);
+    }
+
+    private void saveMeeting(UUID team, UUID stream, OffsetDateTime date) {
+        var meeting = new Meeting();
+        meeting.setTeamCardId(team);
+        meeting.getStreamIds().add(stream);
+        meeting.setStatus(MeetingStatus.COMPLETED);
+        meeting.setStartDate(date);
+        meetings.save(meeting);
     }
 }

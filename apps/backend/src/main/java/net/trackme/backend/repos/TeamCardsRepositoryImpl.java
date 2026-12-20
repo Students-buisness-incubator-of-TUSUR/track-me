@@ -121,9 +121,16 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
                     where m.team_card_id in (:ids)
                       and exists (
                           select 1
-                          from meeting_stream ms
-                          join {h-schema}stream_report_gap g on g.stream_id = ms.stream_id
-                          where ms.meeting_id = m.id
+                          from {h-schema}stream_team_card link
+                          join {h-schema}stream_report_gap g on g.stream_id = link.stream_id
+                          where link.team_id = m.team_card_id
+                            and (exists (
+                                select 1 from meeting_stream ms
+                                where ms.meeting_id = m.id and ms.stream_id = link.stream_id
+                            ) or not exists (
+                                select 1 from {h-schema}stream_team_card other
+                                where other.team_id = link.team_id and other.stream_id <> link.stream_id
+                            ))
                             and m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
                             and m.start_date < (cast(g.next_start as timestamp) at time zone 'Asia/Tomsk')
                       )

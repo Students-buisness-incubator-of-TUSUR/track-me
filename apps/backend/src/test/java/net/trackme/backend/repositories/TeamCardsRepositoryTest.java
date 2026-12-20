@@ -18,6 +18,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -88,6 +89,15 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         assertThat(teamCardsRepository.getAverageGradesByUser(filter, changes)).containsEntry("gap-user", 1.33);
         assertThat(card.getAverageGrade()).isEqualByComparingTo("0.5");
         assertThat(teamCardsRepository.reportAdjustments((root, query, cb) -> cb.disjunction())).isEmpty();
+
+        // The meeting service still has the old links when the team moves.
+        card.addStream(stream2025);
+        teamCardsRepository.saveAndFlush(card);
+        assertThat(teamCardsRepository.reportAdjustments(filter)).isEmpty();
+
+        stream2025.setTrackingStages(stream2024.getTrackingStages());
+        streamRepository.saveAndFlush(stream2025);
+        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).excluded()).isEqualTo(2);
     }
 
     private Stream stream2024;
@@ -214,7 +224,7 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
                 .readinessLevel(ReadinessLevel.LEVEL_3)
                 .meetingRoomLink("https://test-link.com")
                 .averageGrade(grade == null ? null : BigDecimal.valueOf(grade))
-                .streams(Set.of(streams))
+                .streams(new HashSet<>(Set.of(streams)))
                 .enabled(true)
                 .build());
     }

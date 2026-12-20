@@ -130,8 +130,7 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
     }
 
     private Specification<Meeting> buildBaseSpec(UUID streamId, List<Filter> filters) {
-        Specification<Meeting> spec = belongsToStream(streamId).and(withFilters(filters))
-                .and(reportCalendar.included(streamId));
+        Specification<Meeting> spec = reportCalendar.included(streamId).and(withFilters(filters));
         var organizationId = OrganizationContext.getOrganizationId();
         if (organizationId.isPresent() && !OrganizationContext.isOverlord()) {
             spec = spec.and(organizationEquals(organizationId.get()));
