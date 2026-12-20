@@ -333,6 +333,9 @@ public class NotificationServiceImpl implements NotificationService {
                                            Map<String, Object> extraParams) {
         userRepository.findByUsername(username).ifPresentOrElse(
                 user -> {
+                    if (REMINDER_TEMPLATE.equals(templateName) && !user.isMeetingRemindersEnabled()) {
+                        return;
+                    }
                     if (!shouldSendTrackerEmail(user)) {
                         log.debug("Tracker emails are disabled; skipping meeting email to username {}",
                                 username);

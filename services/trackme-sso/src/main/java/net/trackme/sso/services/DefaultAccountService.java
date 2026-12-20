@@ -26,7 +26,7 @@ public class DefaultAccountService implements AccountService {
   @Override
   public UserDto getUser(String username) {
     var userEntity = userService.findByUsername(username);
-    return userMapper.userEntityToUserDto(userEntity);
+    return userMapper.toOwnProfile(userEntity);
   }
 
   @Override
@@ -37,6 +37,10 @@ public class DefaultAccountService implements AccountService {
 
     userMapper.updateUserEntityFromUserDto(userDto, userEntity);
     userService.save(userEntity);
+
+    if (userDto.remindersOnly()) {
+      return;
+    }
 
     log.info("[Sync] Отправка синхронизирующего ивента. ");
 

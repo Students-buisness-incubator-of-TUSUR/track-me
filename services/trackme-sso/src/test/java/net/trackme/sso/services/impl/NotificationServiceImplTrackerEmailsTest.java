@@ -10,18 +10,25 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import net.trackme.sso.config.AppProperties;
 import net.trackme.sso.dao.entity.RoleEntity;
 import net.trackme.sso.dao.entity.UserEntity;
 import net.trackme.sso.dao.repository.UserRepository;
+import net.trackme.sso.messaging.MeetingReminderEvent;
+import net.trackme.sso.messaging.TeamCardEventsListener;
 import net.trackme.sso.services.EmailRecipient;
 import net.trackme.sso.services.EmailService;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class NotificationServiceImplTrackerEmailsTest {
 
@@ -130,6 +137,52 @@ class NotificationServiceImplTrackerEmailsTest {
     verify(emailService, never()).sendMail(
         eq("admin@example.com"),
         any(), any(), any(), anyMap());
+  }
+
+  @Test
+  void defaultRemindersRespectGlobalEmailSwitch() {
+    var recipient = user("anna", "anna@example.com", "TRACKER");
+    when(users.findByUsername("anna")).thenReturn(Optional.of(recipient));
+    var listener = new TeamCardEventsListener(notificationService);
+    var event = new MeetingReminderEvent(UUID.randomUUID(), "Team", "anna", "Anna",
+        OffsetDateTime.parse("2026-10-15T10:00:00+07:00"), "link", 3);
+    var record = new ConsumerRecord<>("meeting-reminder", 0, 0, "key", event);
+
+    listener.onMeetingReminderEvent(record);
+    verifyNoInteractions(emailService);
+    appProperties.getNotifications().setTrackerEmailsEnabled(true);
+    listener.onMeetingReminderEvent(record);
+    verify(emailService).sendMail(eq(recipient.getEmail()), eq(FROM), any(),
+        eq("email-meeting-reminder.html"), anyMap());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"TRACKER", "ADMIN"})
+  void onlyScheduledRemindersFollowRecipientPreference(String role) {
+    appProperties.getNotifications().setTrackerEmailsEnabled(true);
+    var recipient = user("anna", "anna@example.com", role);
+    when(users.findByUsername("anna")).thenReturn(Optional.of(recipient));
+    var listener = new TeamCardEventsListener(notificationService);
+    var start = OffsetDateTime.parse("2026-10-15T10:00:00+07:00");
+    var meetingId = UUID.randomUUID();
+
+    recipient.setMeetingRemindersEnabled(false);
+    for (int days : List.of(3, 1)) {
+      var event = new MeetingReminderEvent(meetingId, "Team", "anna", "Anna", start, "link", days);
+      listener.onMeetingReminderEvent(new ConsumerRecord<>("meeting-reminder", 0, 0, "key", event));
+    }
+    verifyNoInteractions(emailService);
+
+    notificationService.sendMeetingEmailByUsername("anna", "Team", "link", start,
+        "email-meeting-invite.html", "Invite", Map.of());
+    verify(emailService).sendMail(eq(recipient.getEmail()), eq(FROM), any(),
+        eq("email-meeting-invite.html"), anyMap());
+
+    recipient.setMeetingRemindersEnabled(true);
+    var event = new MeetingReminderEvent(meetingId, "Team", "anna", "Anna", start, "link", 1);
+    listener.onMeetingReminderEvent(new ConsumerRecord<>("meeting-reminder", 0, 0, "key", event));
+    verify(emailService).sendMail(eq(recipient.getEmail()), eq(FROM), any(),
+        eq("email-meeting-reminder.html"), anyMap());
   }
 
   private static UserEntity user(String username, String email, String roleCode) {

@@ -1,5 +1,6 @@
 package net.trackme.sso.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
@@ -27,6 +28,9 @@ public record UserDto(
     @Schema(description = "Идентификатор организации пользователя")
     String organizationId,
     @Schema(description = "Название организации пользователя")
-    String organizationName
+    String organizationName,
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Получать напоминания о запланированных встречах на email")
+    Boolean meetingRemindersEnabled
 ) {
 }

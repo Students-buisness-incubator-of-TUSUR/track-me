@@ -35,12 +35,12 @@ class AccountSyncFlowTest extends AbstractIntegrationTest {
     void updateUser_shouldUpdateDbAndSendToKafka() {
         //  Arrange
         String username = "test_user";
-        UserUpdateDto updateDto = new UserUpdateDto(
-                "Ivan Ivanov",
-                "http://avatar.png",
-                null,
-                null
-        );
+        UserUpdateDto updateDto = UserUpdateDto.builder()
+                .fullName("Ivan Ivanov")
+                .email("ivan@example.com")
+                .phoneNumber("+79990000000")
+                .avatarUrl("/avatar.png")
+                .build();
 
         UserEntity existingUser = new UserEntity();
         existingUser.setUsername(username);
