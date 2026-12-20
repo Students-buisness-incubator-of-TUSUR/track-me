@@ -112,6 +112,7 @@ public class TeamCardSummaryService {
 
                     TeamCardSummaryEvent teamCardSummaryEvent =
                             TeamCardSummaryEvent.builder()
+                                    .teamCardId(teamCard.getId())
                                     .teamCardName(teamCard.getName())
                                     .streamName(stream.getName())
                                     .meetingNumber(meetingSummaryEvent.get("meetingNumber"))
@@ -199,6 +200,7 @@ public class TeamCardSummaryService {
                     grade.apply(teamCard));
 
                 TeamCardLowGradeSummaryEvent event = TeamCardLowGradeSummaryEvent.builder()
+                        .teamCardId(teamCard.getId())
                         .teamCardName(teamCard.getName())
                         .streamName(stream.getName())
                         .averageGrade(grade.apply(teamCard))

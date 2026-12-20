@@ -76,9 +76,9 @@ class TeamCardLowGradeSummaryTest {
         verify(teamCardEventsProducer).sendTeamCardLowGradeSummaryEvent(eventsCaptor.capture());
         assertEquals(List.of(
                 new TeamCardLowGradeSummaryEvent(
-                        "Low grade", "Active stream", BigDecimal.ZERO, "Test tracker", null, null),
+                        "Low grade", "Active stream", BigDecimal.ZERO, "Test tracker", null, null, null),
                 new TeamCardLowGradeSummaryEvent(
-                        "At threshold", "Active stream", new BigDecimal("0.25"), "Test tracker", null, null)),
+                        "At threshold", "Active stream", new BigDecimal("0.25"), "Test tracker", null, null, null)),
                 eventsCaptor.getValue());
     }
 
