@@ -4,22 +4,28 @@ import net.trackme.backend.BaseApplicationTest;
 import net.trackme.backend.domain.ReadinessLevel;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.models.TeamCardStatus;
 import net.trackme.backend.repos.TeamCardsRepository;
+import net.trackme.backend.repos.WeeklyTeamReportRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.messaging.Message;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TeamCardSummaryServiceTest extends BaseApplicationTest {
 
@@ -28,6 +34,10 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
 
     @Autowired
     private TeamCardSummaryService teamCardSummaryService;
+    @Autowired
+    private WeeklyTeamReports weeklyTeamReports;
+    @Autowired
+    private WeeklyTeamReportRepository weeklyTeamReportRepository;
 
     protected TeamCard teamCard;
 
@@ -85,6 +95,26 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
 
         // Assert
         verify(kafkaTemplate).send(any(Message.class));
+    }
+
+    @Test
+    void weeklyLowGradeSummaryIsArchivedWhenMeetingSchemaIsUnavailable() {
+        weeklyTeamReportRepository.deleteAllInBatch();
+        var today = LocalDate.now(ZoneId.of("Asia/Tomsk"));
+        stream.setTrackingStages(List.of(new TrackingStage(today.minusDays(1), today.minusDays(1)),
+                new TrackingStage(today.plusDays(1), today.plusDays(1))));
+        streamRepository.saveAndFlush(stream);
+
+        try {
+            assertThrows(DataAccessException.class, teamCardSummaryService::buildLowGradeSummary);
+            teamCardSummaryService.reportAboutTeamCardLowGrades();
+
+            verify(kafkaTemplate).send(any(Message.class));
+            assertThat(weeklyTeamReports.previous(WeeklyTeamReports.Kind.LOW_GRADE))
+                    .hasValueSatisfying(csv -> assertThat(csv).contains(teamCard.getName()));
+        } finally {
+            weeklyTeamReportRepository.deleteAllInBatch();
+        }
     }
 
     @Test

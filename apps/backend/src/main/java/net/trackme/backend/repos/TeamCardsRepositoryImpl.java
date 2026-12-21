@@ -96,10 +96,13 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
 
         var previousSearchPath = entityManager.createNativeQuery(
                 "select current_setting('search_path')", String.class).getSingleResult();
-        // Make both schemas available only for this transaction.
+        // Check the meeting relations explicitly before putting both schemas on the search path.
+        // A missing meeting schema must not cause the query to read the legacy backend table.
         entityManager.createNativeQuery("""
                         select set_config('search_path',
                             quote_ident(:meetingSchema) || ', ' || quote_ident(:backendSchema) || ', pg_temp', true)
+                        where cast(quote_ident(:meetingSchema) || '.meeting' as regclass) is not null
+                          and cast(quote_ident(:meetingSchema) || '.meeting_stream' as regclass) is not null
                         """, String.class)
                 .setParameter("meetingSchema", meetingSchema)
                 .setParameter("backendSchema", backendSchema)
@@ -121,15 +124,19 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
                     where m.team_card_id in (:ids)
                       and exists (
                           select 1
-                          from {h-schema}stream_team_card link
+                          from meeting_stream link
                           join {h-schema}stream_report_gap g on g.stream_id = link.stream_id
-                          where link.team_id = m.team_card_id
+                          where link.meeting_id = m.id
                             and (exists (
-                                select 1 from meeting_stream ms
-                                where ms.meeting_id = m.id and ms.stream_id = link.stream_id
+                                select 1 from {h-schema}stream_team_card current_link
+                                where current_link.team_id = m.team_card_id
+                                  and current_link.stream_id = link.stream_id
                             ) or not exists (
-                                select 1 from {h-schema}stream_team_card other
-                                where other.team_id = link.team_id and other.stream_id <> link.stream_id
+                                select 1 from meeting_stream saved
+                                join {h-schema}stream_team_card current_link
+                                  on current_link.stream_id = saved.stream_id
+                                  and current_link.team_id = m.team_card_id
+                                where saved.meeting_id = m.id
                             ))
                             and m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
                             and m.start_date < (cast(g.next_start as timestamp) at time zone 'Asia/Tomsk')

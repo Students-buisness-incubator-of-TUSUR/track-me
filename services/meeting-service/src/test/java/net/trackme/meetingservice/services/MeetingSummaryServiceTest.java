@@ -10,12 +10,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.Message;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,6 +39,8 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;
@@ -114,5 +118,28 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
             "Должны быть найдены только отмененные и просроченные встречи в рамках 7 дней");
         assertTrue(hasCancelled, "В отчете должна быть явно отмененная встреча");
         assertTrue(hasOverdue, "В отчете должна быть забытая (просроченная) встреча");
+    }
+
+    @Test
+    void weeklyMissedMeetingsArePublishedBeforeTheCalendarMigrationIsAvailable() {
+        Meeting missed = new Meeting();
+        missed.setTeamCardId(UUID.randomUUID());
+        missed.setNumber("BEFORE-MIGRATION");
+        missed.setStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
+        missed.setStartDate(OffsetDateTime.now(ZoneId.of("Asia/Tomsk")).minusDays(1));
+        missed = meetingRepository.save(missed);
+
+        jdbc.execute("alter table backend.stream_report_gap rename to stream_report_gap_unavailable");
+        try {
+            meetingSummaryService.reportAboutNotHappenedMeetings();
+        } finally {
+            jdbc.execute("alter table backend.stream_report_gap_unavailable rename to stream_report_gap");
+            meetingRepository.deleteById(missed.getId());
+        }
+
+        verify(kafkaTemplate).send(messageCaptor.capture());
+        assertTrue(((List<?>) messageCaptor.getValue().getPayload()).stream()
+                .map(MeetingSummaryEvent.class::cast)
+                .anyMatch(event -> "BEFORE-MIGRATION".equals(event.meetingNumber())));
     }
 }

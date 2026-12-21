@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -56,6 +57,8 @@ class TeamCardLowGradeSummaryTest {
 
     @Mock
     private WeeklyTeamReports weeklyTeamReports;
+    @Mock
+    private PlatformTransactionManager transactions;
 
     @InjectMocks
     private TeamCardSummaryService summaryService;

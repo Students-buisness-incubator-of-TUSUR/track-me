@@ -93,6 +93,13 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         // The meeting service still has the old links when the team moves.
         card.addStream(stream2025);
         teamCardsRepository.saveAndFlush(card);
+        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).excluded()).isEqualTo(1);
+
+        jdbc.update("""
+                insert into meeting_report_test.meeting_stream (meeting_id, stream_id)
+                select id, ? from meeting_report_test.meeting where team_card_id = ?
+                on conflict do nothing
+                """, stream2025.getId(), card.getId());
         assertThat(teamCardsRepository.reportAdjustments(filter)).isEmpty();
 
         stream2025.setTrackingStages(stream2024.getTrackingStages());

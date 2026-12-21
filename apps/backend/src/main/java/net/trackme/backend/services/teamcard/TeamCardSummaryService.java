@@ -9,14 +9,21 @@ import net.trackme.backend.services.exceptions.TeamCardNotFoundException;
 import net.trackme.backend.messaging.TeamCardLowGradeSummaryEvent;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
 import net.trackme.backend.repos.TeamCardsRepository;
+import net.trackme.backend.repos.TeamCardsRepositoryCustom.Adjustment;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,16 +69,16 @@ public class TeamCardSummaryService {
      */
     private final EntityManager entityManager;
     private final WeeklyTeamReports weeklyTeamReports;
+    private final PlatformTransactionManager transactions;
 
     /**
      * Сообщить о командах с низким рейтингом.
      */
-    @Transactional(readOnly = true)
     @Scheduled(cron = "0 0 9 * * 1", zone = "Asia/Tomsk")
     public void reportAboutTeamCardLowGrades() {
         log.info("Scheduled team card low grade summary started");
         var runAt = Instant.now();
-        var rows = collectLowGradeRows();
+        var rows = collectScheduledLowGradeRows();
         if (!rows.isEmpty()) {
             teamCardEventsProducer.sendTeamCardLowGradeSummaryEvent(rows);
         }
@@ -137,17 +144,38 @@ public class TeamCardSummaryService {
      */
     @Transactional(readOnly = true)
     public List<TeamCardLowGradeSummaryEvent> buildLowGradeSummary() {
-        return collectLowGradeRows();
+        return collectLowGradeRows(true);
     }
 
-    private List<TeamCardLowGradeSummaryEvent> collectLowGradeRows() {
+    private List<TeamCardLowGradeSummaryEvent> collectScheduledLowGradeRows() {
+        var read = new TransactionTemplate(transactions);
+        read.setReadOnly(true);
+        read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            return read.execute(status -> collectLowGradeRows(true));
+        } catch (DataAccessException exception) {
+            if (!(NestedExceptionUtils.getMostSpecificCause(exception) instanceof SQLException sql)
+                    || !isSchemaUnavailable(sql.getSQLState())) {
+                throw exception;
+            }
+            log.warn("Calendar adjustment unavailable (SQLSTATE {}). Generating weekly summary using stored grades.",
+                    sql.getSQLState());
+            return read.execute(status -> collectLowGradeRows(false));
+        }
+    }
+
+    private static boolean isSchemaUnavailable(String state) {
+        return "42P01".equals(state) || "3F000".equals(state) || "42501".equals(state);
+    }
+
+    private List<TeamCardLowGradeSummaryEvent> collectLowGradeRows(boolean adjustGrades) {
         var pageRequest = PageRequest.of(0, SUMMARY_PAGE_SIZE, Sort.by("id"));
         List<TeamCardLowGradeSummaryEvent> summaryEvents = new ArrayList<>();
         Slice<TeamCard> teamCards;
 
         do {
             teamCards = teamCardsRepository.findAllBy(pageRequest);
-            summaryEvents.addAll(buildTeamCardLowGradeSummaryEvents(teamCards.getContent()));
+            summaryEvents.addAll(buildTeamCardLowGradeSummaryEvents(teamCards.getContent(), adjustGrades));
             entityManager.clear();
             pageRequest = pageRequest.next();
         } while (teamCards.hasNext());
@@ -159,16 +187,20 @@ public class TeamCardSummaryService {
      * Формирует строки общей сводки для одной страницы, не отправляя отдельное письмо.
      *
      * @param batch страница команд
+     * @param adjustGrades учитывать перерывы в календаре потока
      * @return строки сводки без ссылок на загруженные сущности
      */
-    private List<TeamCardLowGradeSummaryEvent> buildTeamCardLowGradeSummaryEvents(List<TeamCard> batch) {
+    private List<TeamCardLowGradeSummaryEvent> buildTeamCardLowGradeSummaryEvents(
+            List<TeamCard> batch, boolean adjustGrades) {
         List<TeamCardLowGradeSummaryEvent> teamCardLowGradeSummaryEvents = new ArrayList<>();
 
         if (batch.isEmpty()) {
             return List.of();
         }
         var ids = batch.stream().map(TeamCard::getId).toList();
-        var changes = teamCardsRepository.reportAdjustments((root, query, cb) -> root.get("id").in(ids));
+        var changes = adjustGrades
+                ? teamCardsRepository.reportAdjustments((root, query, cb) -> root.get("id").in(ids))
+                : Map.<UUID, Adjustment>of();
         java.util.function.Function<TeamCard, BigDecimal> grade = card -> {
             var adjusted = changes.get(card.getId());
             return adjusted == null ? card.getAverageGrade() : adjusted.grade();
