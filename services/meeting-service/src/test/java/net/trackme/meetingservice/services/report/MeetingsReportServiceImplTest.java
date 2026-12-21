@@ -56,8 +56,11 @@ class MeetingsReportServiceImplTest {
 
     @Test
     void excelExportRejectsMissingStreamBeforeQueryingMeetings() {
+        List<Filter> filters = List.of();
+        var sort = Sort.unsorted();
+        var output = new ByteArrayOutputStream();
         assertThrows(NullPointerException.class, () -> reportService.streamRecordsToExcelForStream(
-                null, List.of(), Sort.unsorted(), 10, 10, new ByteArrayOutputStream()));
+                null, filters, sort, 10, 10, output));
         verifyNoInteractions(meetingRepository, excelGenerator);
     }
 
