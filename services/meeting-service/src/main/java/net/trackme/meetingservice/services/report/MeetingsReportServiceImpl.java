@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -95,8 +96,8 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
             int exportLimit,
             OutputStream outputStream
     ) throws IOException {
+        String streamName = Objects.requireNonNull(streamId, "streamId").toString();
         Specification<Meeting> baseSpec = buildBaseSpec(streamId, filters);
-        String streamName = streamId.toString();
         Sort effectiveSort = calculateEffectiveSort(sort);
 
         var recordStream = IntStream.iterate(0, i -> i + 1)
@@ -130,7 +131,8 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
     }
 
     private Specification<Meeting> buildBaseSpec(UUID streamId, List<Filter> filters) {
-        Specification<Meeting> spec = reportCalendar.included(streamId).and(withFilters(filters));
+        Specification<Meeting> spec = reportCalendar.included(Objects.requireNonNull(streamId, "streamId"))
+                .and(withFilters(filters));
         var organizationId = OrganizationContext.getOrganizationId();
         if (organizationId.isPresent() && !OrganizationContext.isOverlord()) {
             spec = spec.and(organizationEquals(organizationId.get()));

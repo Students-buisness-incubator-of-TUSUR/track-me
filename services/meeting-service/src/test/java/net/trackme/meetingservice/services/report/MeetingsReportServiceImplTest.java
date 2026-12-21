@@ -55,6 +55,13 @@ class MeetingsReportServiceImplTest {
     }
 
     @Test
+    void excelExportRejectsMissingStreamBeforeQueryingMeetings() {
+        assertThrows(NullPointerException.class, () -> reportService.streamRecordsToExcelForStream(
+                null, List.of(), Sort.unsorted(), 10, 10, new ByteArrayOutputStream()));
+        verifyNoInteractions(meetingRepository, excelGenerator);
+    }
+
+    @Test
     void getReportRecordsForStream_appliesOrganizationFilterForRegularUser() {
         UUID streamId = UUID.randomUUID();
         authenticateWithOrganization(UUID.randomUUID(), "ROLE_TRACKER");
