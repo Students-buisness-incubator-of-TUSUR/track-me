@@ -41,6 +41,7 @@ public class TrackerMeetingsReportServiceImpl implements TrackerMeetingsReportSe
     private static final Sort DEFAULT_SORT = DEFAULT_GROUP_BY_SORT.and(DEFAULT_INNER_SORT);
 
     private final MeetingRepository meetingRepository;
+    private final ReportCalendar reportCalendar;
     private final MeetingMapper meetingMapper;
     private final TrackerMeetingsReportExcelGenerator excelGenerator;
 
@@ -75,7 +76,8 @@ public class TrackerMeetingsReportServiceImpl implements TrackerMeetingsReportSe
             List<Filter> filters, Sort sort,
             int fetchPageSize, int exportLimit, OutputStream outputStream) throws IOException {
         var username = SecurityContextHolder.getContext().getAuthentication().getName();
-        Specification<Meeting> baseSpec = trackerReportSpec(filters, username);
+        Specification<Meeting> baseSpec = trackerReportSpec(filters, username)
+                .and(reportCalendar.outsideBreak(null));
         Sort effectiveSort = calculateEffectiveSort(sort);
 
         var recordStream = IntStream.iterate(0, i -> i + 1)

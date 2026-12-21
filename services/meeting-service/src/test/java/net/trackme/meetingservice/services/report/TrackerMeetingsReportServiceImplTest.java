@@ -10,6 +10,7 @@ import net.trackme.meetingservice.entities.TeamStatus;
 import net.trackme.meetingservice.mapping.MeetingMapper;
 import net.trackme.meetingservice.services.organization.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentMatchers;
@@ -39,6 +40,7 @@ import static org.mockito.Mockito.*;
 class TrackerMeetingsReportServiceImplTest {
 
     @Mock private MeetingRepository meetingRepository;
+    @Mock private ReportCalendar reportCalendar;
     @Mock private MeetingMapper meetingMapper;
     @Mock private TrackerMeetingsReportExcelGenerator excelGenerator;
 
@@ -46,6 +48,11 @@ class TrackerMeetingsReportServiceImplTest {
     private TrackerMeetingsReportServiceImpl reportService;
 
     private static final String TRACKER_USERNAME = "tracker1";
+
+    @BeforeEach
+    void useCalendarWithoutBreaks() {
+        lenient().when(reportCalendar.outsideBreak(any())).thenReturn((root, query, cb) -> cb.conjunction());
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -334,6 +341,7 @@ class TrackerMeetingsReportServiceImplTest {
                 .thenReturn(sampleDto("Alpha"));
 
         reportService.streamRecordsToExcel(List.of(), Sort.unsorted(), fetchPageSize, exportLimit, out);
+        verify(reportCalendar).outsideBreak(null);
 
         verify(excelGenerator, times(1)).generate(any(), eq(out));
         // Должно быть минимум 2 вызова: первая непустая страница + вторая пустая (takeWhile)

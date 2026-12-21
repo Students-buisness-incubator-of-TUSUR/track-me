@@ -3,6 +3,7 @@ package net.trackme.backend.services.teamcard;
 import jakarta.persistence.EntityManager;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
 import net.trackme.backend.repos.TeamCardsRepository;
 import net.trackme.backend.services.exceptions.TeamCardNotFoundException;
@@ -73,6 +74,26 @@ class TeamCardMissedMeetingSummaryTest {
         assertEquals(List.of(
                 expectedEvent(first, "1"), expectedEvent(second, "3"), expectedEvent(first, "4")),
                 eventsCaptor.getValue());
+    }
+
+    @Test
+    void summaryUsesCalendarOfTheStreamNamedInTheSummary() {
+        var team = team("Transferred team", false);
+        var stream = team.getStreams().iterator().next();
+        var firstDay = LocalDate.of(2027, 1, 4);
+        var lastDay = firstDay.plusDays(2);
+        stream.setTrackingStages(List.of(new TrackingStage(firstDay, firstDay),
+                new TrackingStage(lastDay, lastDay)));
+        givenTeams(team);
+
+        var rows = summaryService.buildMissedMeetingSummary(List.of(
+                datedMeeting(team, "1", firstDay),
+                datedMeeting(team, "2", firstDay.plusDays(1)),
+                datedMeeting(team, "3", lastDay)));
+
+        assertEquals(List.of("1", "3"), rows.stream().map(TeamCardSummaryEvent::meetingNumber).toList());
+        assertEquals(List.of(stream.getName(), stream.getName()),
+                rows.stream().map(TeamCardSummaryEvent::streamName).toList());
     }
 
     @Test
@@ -193,6 +214,12 @@ class TeamCardMissedMeetingSummaryTest {
                 .averageGrade(BigDecimal.ONE)
                 .streams(Set.of(stream))
                 .build();
+    }
+
+    private Map<String, String> datedMeeting(TeamCard team, String number, LocalDate date) {
+        var row = new HashMap<>(meeting(team, number));
+        row.put("meetingDate", date.toString());
+        return row;
     }
 
     private Map<String, String> meeting(TeamCard team, String number) {

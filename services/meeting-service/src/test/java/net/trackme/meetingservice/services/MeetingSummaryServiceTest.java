@@ -16,6 +16,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -105,7 +106,8 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
 
         boolean hasCancelled = sentEvents
             .stream()
-            .anyMatch(e -> "CANCELLED-1".equals(e.meetingNumber()));
+            .anyMatch(e -> "CANCELLED-1".equals(e.meetingNumber()) && cancelledMeeting.getStartDate()
+                    .atZoneSameInstant(ZoneId.of("Asia/Tomsk")).toLocalDate().toString().equals(e.meetingDate()));
         boolean hasOverdue = sentEvents
             .stream()
             .anyMatch(e -> "OVERDUE-2".equals(e.meetingNumber()));

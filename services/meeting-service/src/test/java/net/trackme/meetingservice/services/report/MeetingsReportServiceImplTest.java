@@ -8,6 +8,7 @@ import net.trackme.meetingservice.entities.Meeting;
 import net.trackme.meetingservice.mapping.MeetingMapper;
 import net.trackme.meetingservice.services.organization.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentMatchers;
@@ -37,11 +38,17 @@ import static org.mockito.Mockito.*;
 class MeetingsReportServiceImplTest {
 
     @Mock private MeetingRepository meetingRepository;
+    @Mock private ReportCalendar reportCalendar;
     @Mock private MeetingMapper meetingMapper;
     @Mock private MeetingsReportExcelGenerator excelGenerator;
 
     @InjectMocks
     private MeetingsReportServiceImpl reportService;
+
+    @BeforeEach
+    void useCalendarWithoutBreaks() {
+        lenient().when(reportCalendar.outsideBreak(any())).thenReturn((root, query, cb) -> cb.conjunction());
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -239,6 +246,7 @@ class MeetingsReportServiceImplTest {
                 .thenReturn(MeetingReportRecordDto.builder().teamName("Test").build());
 
         reportService.streamRecordsToExcelForStream(streamId, List.of(), Sort.unsorted(), fetchPageSize, exportLimit, out);
+        verify(reportCalendar).outsideBreak(streamId);
 
         verify(excelGenerator, times(1)).generate(eq(streamId.toString()), any(), eq(out));
         verify(meetingRepository, atLeastOnce()).findAll(any(Specification.class), any(Pageable.class));
