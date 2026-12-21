@@ -18,6 +18,7 @@ public class ReportCalendar {
         var prefix = "\"" + schema + "\".";
         // Use the requested stream for its report. For the tracker report prefer links
         // present in both services, keeping saved links until a transfer is confirmed.
+        // start_date is a timestamp without time zone in the session's time zone.
         this.inBreak = """
                 exists (
                     with saved_links as (
@@ -44,8 +45,8 @@ public class ReportCalendar {
                     where link.stream_id = coalesce(?, link.stream_id)
                       and (link.stream_id = ? or link.matches_current
                            or not exists (select 1 from saved_links where matches_current))
-                      and cast(? at time zone 'Asia/Tomsk' as date) > gap.previous_end
-                      and cast(? at time zone 'Asia/Tomsk' as date) < gap.start_day
+                      and cast(cast(? as timestamptz) at time zone 'Asia/Tomsk' as date) > gap.previous_end
+                      and cast(cast(? as timestamptz) at time zone 'Asia/Tomsk' as date) < gap.start_day
                 )
                 """.formatted(prefix);
     }

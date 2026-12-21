@@ -2,10 +2,10 @@ package net.trackme.meetingservice.services.report;
 
 import static net.trackme.meetingservice.entities.MeetingSpecification.belongsToStream;
 import static net.trackme.meetingservice.entities.MeetingSpecification.teamCardIdEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.UUID;
 import net.trackme.meetingservice.AbstractIntegrationTest;
 import net.trackme.meetingservice.dao.MeetingRepository;
@@ -34,13 +34,16 @@ class ReportCalendarTest extends AbstractIntegrationTest {
         assignTeam(team, stream);
         var firstGapDay = OffsetDateTime.parse("2027-01-06T17:00:00Z");
         var secondStage = firstGapDay.plusDays(2);
-        for (var date : List.of(firstGapDay.minusSeconds(1), firstGapDay, secondStage.minusSeconds(1), secondStage)) {
-            saveMeeting(team, stream, date);
-        }
+        var before = saveMeeting(team, stream, firstGapDay.minusSeconds(1));
+        saveMeeting(team, stream, firstGapDay);
+        saveMeeting(team, stream, secondStage.minusSeconds(1));
+        var after = saveMeeting(team, stream, secondStage);
 
         var inStream = belongsToStream(stream);
-        assertEquals(2, meetings.count(inStream.and(calendar.outsideBreak(stream))));
-        assertEquals(2, meetings.count(teamCardIdEquals(team).and(calendar.outsideBreak(null))));
+        assertThat(meetings.findAll(inStream.and(calendar.outsideBreak(stream))))
+                .extracting(Meeting::getId).containsExactlyInAnyOrder(before.getId(), after.getId());
+        assertThat(meetings.findAll(teamCardIdEquals(team).and(calendar.outsideBreak(null))))
+                .extracting(Meeting::getId).containsExactlyInAnyOrder(before.getId(), after.getId());
         assertEquals(4, meetings.count(inStream));
     }
 
