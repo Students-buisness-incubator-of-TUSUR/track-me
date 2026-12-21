@@ -17,6 +17,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -48,6 +49,7 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
     private final TeamCardMapper teamCardMapper;
 
     private final OrganizationContext organizationContext;
+    private final PlatformTransactionManager transactions;
 
     @Override
     @Cacheable(value = "team-cards-report-all",
@@ -161,10 +163,10 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
      */
     private ReportQueryContext prepareReportQueryContext(List<Filter> filters) {
         var baseSpec = buildTeamCardSpecForReport(filters);
-        var changes = teamCardsRepository.reportAdjustments(baseSpec);
-        var gradeByUser = changes.isEmpty()
-                ? teamCardsRepository.getAverageGradesByUser(baseSpec)
-                : teamCardsRepository.getAverageGradesByUser(baseSpec, changes);
+        Map<UUID, Adjustment> changes = CalendarReportRead.withFallback(transactions,
+                () -> teamCardsRepository.reportAdjustments(baseSpec), Map::of);
+        // The grade filter and the report both use the same stored grade.
+        var gradeByUser = teamCardsRepository.getAverageGradesByUser(baseSpec);
         var fetchSpec = baseSpec.and(withFetchJoins());
         return new ReportQueryContext(baseSpec, fetchSpec, gradeByUser, changes);
     }
@@ -186,7 +188,7 @@ public class TeamCardsReportServiceImpl implements TeamCardsReportService {
                 .map(record -> {
                     var change = record.teamId() == null ? null : context.changes().get(record.teamId());
                     return change == null ? record
-                            : record.excludingGapMeetings(change.excluded(), change.grade());
+                            : record.withMeetingsCountFact(change.completedMeetings());
                 })
                 .map(record -> applyUserGrade(record, context.gradeByUser()))
                 .toList();

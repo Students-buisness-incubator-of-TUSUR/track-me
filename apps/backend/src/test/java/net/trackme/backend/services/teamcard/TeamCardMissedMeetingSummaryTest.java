@@ -3,6 +3,7 @@ package net.trackme.backend.services.teamcard;
 import jakarta.persistence.EntityManager;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TeamCard;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
 import net.trackme.backend.repos.TeamCardsRepository;
 import net.trackme.backend.services.exceptions.TeamCardNotFoundException;
@@ -73,6 +74,31 @@ class TeamCardMissedMeetingSummaryTest {
         assertEquals(List.of(
                 expectedEvent(first, "1"), expectedEvent(second, "3"), expectedEvent(first, "4")),
                 eventsCaptor.getValue());
+    }
+
+    @Test
+    void missedSummaryUsesTheSameCalendarAndStreamForAllRows() {
+        var team = team("Transferred team", false);
+        var currentStream = team.getStreams().iterator().next();
+        var streamName = "New stream";
+        currentStream.setName(streamName);
+        var firstDay = LocalDate.of(2027, 1, 4);
+        var lastDay = firstDay.plusDays(2);
+        currentStream.setTrackingStages(List.of(new TrackingStage(firstDay, firstDay),
+                new TrackingStage(lastDay, lastDay)));
+        givenTeams(team);
+        var rows = summaryService.buildMissedMeetingSummary(List.of(
+                meeting(team, "1", firstDay), meeting(team, "2", firstDay.plusDays(1)),
+                meeting(team, "3", lastDay)));
+
+        assertEquals(List.of("1", "3"), rows.stream().map(TeamCardSummaryEvent::meetingNumber).toList());
+        assertEquals(List.of(streamName, streamName), rows.stream().map(TeamCardSummaryEvent::streamName).toList());
+    }
+
+    private Map<String, String> meeting(TeamCard team, String number, LocalDate date) {
+        var row = new HashMap<>(meeting(team, number));
+        row.put("meetingDate", date.toString());
+        return row;
     }
 
     @Test

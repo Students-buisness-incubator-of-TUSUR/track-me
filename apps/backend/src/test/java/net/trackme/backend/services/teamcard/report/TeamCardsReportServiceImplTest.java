@@ -13,16 +13,20 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.math.BigDecimal;
 import java.util.List;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import net.trackme.backend.domain.TeamCard;
 import net.trackme.backend.mapping.TeamCardMapper;
 import net.trackme.backend.repos.TeamCardsRepository;
+import net.trackme.backend.repos.TeamCardsRepositoryCustom.Adjustment;
 import net.trackme.backend.rest.api.teamcard.dto.TeamCardReportRecordDto;
 import net.trackme.backend.services.organization.OrganizationContext;
 import net.trackme.commons.filters.Filter;
+import net.trackme.commons.filters.OperationType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -32,6 +36,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.dao.InvalidDataAccessResourceUsageException;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Тесты формирования отчёта по карточкам команд.
@@ -48,11 +54,57 @@ class TeamCardsReportServiceImplTest {
   private final OrganizationContext organizationContext = mock(OrganizationContext.class);
 
   private final TeamCardsReportServiceImpl service = new TeamCardsReportServiceImpl(
-      excelGenerator, teamCardsRepository, teamCardMapper, organizationContext);
+      excelGenerator, teamCardsRepository, teamCardMapper, organizationContext,
+      mock(PlatformTransactionManager.class));
 
   @BeforeEach
   void setUp() {
     when(organizationContext.getOrganizationId()).thenReturn(Optional.empty());
+  }
+
+  @Test
+  void gradeFilterAndDisplayUseStoredGradeWhileCountUsesLiveSnapshot() {
+    var teamCard = new TeamCard();
+    var teamId = UUID.randomUUID();
+    var storedGrade = new BigDecimal("0.50");
+    var row = TeamCardReportRecordDto.builder().teamId(teamId).username("tracker")
+        .averageTeamGrade(storedGrade).meetingsCountFact(12).build();
+    var filter = new Filter("averageGrade", OperationType.EQUALS, null, storedGrade.toPlainString());
+    var pageable = PageRequest.of(0, 10);
+    when(teamCardsRepository.reportAdjustments(any(Specification.class)))
+        .thenReturn(Map.of(teamId, new Adjustment(3, new BigDecimal("0.07"))));
+    when(teamCardsRepository.getAverageGradesByUser(any(Specification.class))).thenReturn(Map.of("tracker", 0.5));
+    when(teamCardsRepository.findAll(any(Specification.class), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(teamCard), pageable, 1));
+    when(teamCardMapper.mapToReportDto(teamCard)).thenReturn(row);
+
+    var result = service.getReportRecords(List.of(filter), pageable);
+
+    assertThat(result.getContent()).singleElement().satisfies(report -> {
+      assertThat(report.averageTeamGrade()).isEqualByComparingTo(storedGrade);
+      assertThat(report.meetingsCountFact()).isEqualTo(3);
+    });
+  }
+
+  @Test
+  void reportUsesStoredValuesWhenMeetingSchemaIsUnavailable() {
+    var teamCard = new TeamCard();
+    var row = record("tracker");
+    when(teamCardsRepository.reportAdjustments(any(Specification.class)))
+        .thenThrow(new InvalidDataAccessResourceUsageException("Missing meeting table",
+            new SQLException("Undefined table", "42P01")));
+    when(teamCardsRepository.getAverageGradesByUser(any(Specification.class)))
+        .thenReturn(Map.of("tracker", 0.25));
+    when(teamCardsRepository.findAll(any(Specification.class), any(Sort.class)))
+        .thenReturn(List.of(teamCard));
+    when(teamCardMapper.mapToReportDto(teamCard)).thenReturn(row);
+
+    var result = service.getReportRecords(List.<Filter>of());
+
+    assertThat(result).singleElement().satisfies(report -> {
+      assertThat(report.averageTeamGrade()).isEqualTo(row.averageTeamGrade());
+      assertThat(report.averageUserGrade()).isEqualByComparingTo("0.25");
+    });
   }
 
   @Test

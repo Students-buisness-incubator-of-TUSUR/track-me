@@ -10,21 +10,17 @@ import net.trackme.backend.messaging.TeamCardLowGradeSummaryEvent;
 import net.trackme.backend.messaging.TeamCardSummaryEvent;
 import net.trackme.backend.repos.TeamCardsRepository;
 import net.trackme.backend.repos.TeamCardsRepositoryCustom.Adjustment;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataAccessException;
+import net.trackme.backend.services.teamcard.report.CalendarReportRead;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -78,7 +74,7 @@ public class TeamCardSummaryService {
     public void reportAboutTeamCardLowGrades() {
         log.info("Scheduled team card low grade summary started");
         var runAt = Instant.now();
-        var rows = collectScheduledLowGradeRows();
+        var rows = collectLowGradeRowsWithFallback();
         if (!rows.isEmpty()) {
             teamCardEventsProducer.sendTeamCardLowGradeSummaryEvent(rows);
         }
@@ -114,6 +110,9 @@ public class TeamCardSummaryService {
                 }
 
                 getStreamByTeamCard(teamCard).ifPresentOrElse(stream -> {
+                    if (isInTrackingBreak(stream, meetingSummaryEvent.get("meetingDate"))) {
+                        return;
+                    }
                     String trackerFullName = meetingSummaryEvent.getOrDefault(
                             "trackerFullName", "Не назначен");
 
@@ -142,30 +141,27 @@ public class TeamCardSummaryService {
     /**
      * Отправляет сводку о командах с низким рейтингом.
      */
-    @Transactional(readOnly = true)
     public List<TeamCardLowGradeSummaryEvent> buildLowGradeSummary() {
-        return collectLowGradeRows(true);
+        return collectLowGradeRowsWithFallback();
     }
 
-    private List<TeamCardLowGradeSummaryEvent> collectScheduledLowGradeRows() {
-        var read = new TransactionTemplate(transactions);
-        read.setReadOnly(true);
-        read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        try {
-            return read.execute(status -> collectLowGradeRows(true));
-        } catch (DataAccessException exception) {
-            if (!(NestedExceptionUtils.getMostSpecificCause(exception) instanceof SQLException sql)
-                    || !isSchemaUnavailable(sql.getSQLState())) {
-                throw exception;
-            }
-            log.warn("Calendar adjustment unavailable (SQLSTATE {}). Generating weekly summary using stored grades.",
-                    sql.getSQLState());
-            return read.execute(status -> collectLowGradeRows(false));
+    private List<TeamCardLowGradeSummaryEvent> collectLowGradeRowsWithFallback() {
+        return CalendarReportRead.withFallback(transactions,
+                () -> collectLowGradeRows(true), () -> collectLowGradeRows(false));
+    }
+
+    private static boolean isInTrackingBreak(Stream stream, String meetingDate) {
+        var stages = stream.getTrackingStages();
+        if (meetingDate == null || stages == null || stages.size() < 2) {
+            return false;
         }
-    }
-
-    private static boolean isSchemaUnavailable(String state) {
-        return "42P01".equals(state) || "3F000".equals(state) || "42501".equals(state);
+        var date = LocalDate.parse(meetingDate);
+        for (int i = 1; i < stages.size(); i++) {
+            if (date.isAfter(stages.get(i - 1).endDate()) && date.isBefore(stages.get(i).startDate())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<TeamCardLowGradeSummaryEvent> collectLowGradeRows(boolean adjustGrades) {

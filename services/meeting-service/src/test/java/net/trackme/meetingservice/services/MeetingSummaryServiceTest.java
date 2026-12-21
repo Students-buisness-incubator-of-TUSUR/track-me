@@ -138,8 +138,9 @@ class MeetingSummaryServiceTest extends AbstractIntegrationTest {
         }
 
         verify(kafkaTemplate).send(messageCaptor.capture());
+        var date = missed.getStartDate().atZoneSameInstant(ZoneId.of("Asia/Tomsk")).toLocalDate().toString();
         assertTrue(((List<?>) messageCaptor.getValue().getPayload()).stream()
                 .map(MeetingSummaryEvent.class::cast)
-                .anyMatch(event -> "BEFORE-MIGRATION".equals(event.meetingNumber())));
+                .anyMatch(event -> "BEFORE-MIGRATION".equals(event.meetingNumber()) && date.equals(event.meetingDate())));
     }
 }

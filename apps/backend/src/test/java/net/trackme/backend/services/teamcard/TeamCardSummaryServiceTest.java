@@ -12,7 +12,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataAccessException;
 import org.springframework.messaging.Message;
 
 import java.math.BigDecimal;
@@ -25,7 +24,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TeamCardSummaryServiceTest extends BaseApplicationTest {
 
@@ -106,7 +104,8 @@ class TeamCardSummaryServiceTest extends BaseApplicationTest {
         streamRepository.saveAndFlush(stream);
 
         try {
-            assertThrows(DataAccessException.class, teamCardSummaryService::buildLowGradeSummary);
+            assertThat(teamCardSummaryService.buildLowGradeSummary())
+                    .anySatisfy(row -> assertThat(row.teamCardName()).isEqualTo(teamCard.getName()));
             teamCardSummaryService.reportAboutTeamCardLowGrades();
 
             verify(kafkaTemplate).send(any(Message.class));

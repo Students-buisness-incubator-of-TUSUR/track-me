@@ -49,6 +49,8 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         saveTeamCard("gap-user", "Gap test", 0.5, stream2024, stream2025);
         teamCardsRepository.flush();
         var card = teamCardsRepository.findByUsername("gap-user").getFirst();
+        card.setMeetingsCompletedCount(12);
+        teamCardsRepository.flush();
         jdbc.execute("create schema if not exists meeting_report_test");
         jdbc.execute("""
                 create table if not exists meeting_report_test.meeting (
@@ -84,16 +86,17 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
         var changes = teamCardsRepository.reportAdjustments(filter);
         assertThat(jdbc.queryForObject("select current_setting('search_path')", String.class))
                 .isEqualTo(originalSearchPath);
-        assertThat(changes.get(card.getId()).excluded()).isEqualTo(1);
+        assertThat(changes.get(card.getId()).completedMeetings()).isEqualTo(3);
+        assertThat(card.getMeetingsCompletedCount()).isEqualTo(12);
         assertThat(changes.get(card.getId()).grade()).isEqualByComparingTo("1.33");
-        assertThat(teamCardsRepository.getAverageGradesByUser(filter, changes)).containsEntry("gap-user", 1.33);
+        assertThat(teamCardsRepository.getAverageGradesByUser(filter)).containsEntry("gap-user", 0.5);
         assertThat(card.getAverageGrade()).isEqualByComparingTo("0.5");
         assertThat(teamCardsRepository.reportAdjustments((root, query, cb) -> cb.disjunction())).isEmpty();
 
         // The meeting service still has the old links when the team moves.
         card.addStream(stream2025);
         teamCardsRepository.saveAndFlush(card);
-        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).excluded()).isEqualTo(1);
+        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).completedMeetings()).isEqualTo(3);
 
         jdbc.update("""
                 insert into meeting_report_test.meeting_stream (meeting_id, stream_id)
@@ -104,7 +107,7 @@ class TeamCardsRepositoryTest extends AbstractIntegrationTest {
 
         stream2025.setTrackingStages(stream2024.getTrackingStages());
         streamRepository.saveAndFlush(stream2025);
-        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).excluded()).isEqualTo(2);
+        assertThat(teamCardsRepository.reportAdjustments(filter).get(card.getId()).completedMeetings()).isEqualTo(2);
     }
 
     private Stream stream2024;

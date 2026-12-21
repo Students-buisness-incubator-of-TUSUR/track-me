@@ -13,12 +13,9 @@ public interface TeamCardsRepositoryCustom {
 
     Map<String, Double> getAverageGradesByUser(Specification<TeamCard> spec);
 
-    record Adjustment(int excluded, BigDecimal grade) {}
+    record Adjustment(int completedMeetings, BigDecimal grade) {}
 
     Map<UUID, Adjustment> reportAdjustments(Specification<TeamCard> spec);
-
-    Map<String, Double> getAverageGradesByUser(Specification<TeamCard> spec,
-                                               Map<UUID, Adjustment> changes);
 
     Page<TeamCard> findAllByStreamOrder(Specification<TeamCard> spec, Pageable pageable);
 }

@@ -60,6 +60,7 @@ class ReportCalendarTest extends AbstractIntegrationTest {
 
         assertEquals(1, meetings.count(forTeam.and(calendar.included(null))));
         assertEquals(1, meetings.count(forTeam.and(calendar.included(newStream))));
+        assertEquals(0, meetings.count(forTeam.and(calendar.included(oldStream))));
 
         addGap(newStream);
         assertEquals(0, meetings.count(forTeam.and(calendar.included(null))));

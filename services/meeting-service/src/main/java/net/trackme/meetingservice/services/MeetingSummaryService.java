@@ -1,7 +1,6 @@
 package net.trackme.meetingservice.services;
 
 import lombok.RequiredArgsConstructor;
-import net.trackme.meetingservice.services.report.ReportCalendar;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.meetingservice.configuration.AppProperties;
 import net.trackme.meetingservice.dao.MeetingRepository;
@@ -11,18 +10,12 @@ import net.trackme.meetingservice.entities.MeetingStatus;
 import net.trackme.meetingservice.messaging.own.MeetingSummaryEvent;
 import net.trackme.meetingservice.messaging.own.MeetingEventsProducer;
 import net.trackme.meetingservice.services.organization.OrganizationContext;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataAccessException;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -45,8 +38,6 @@ public class MeetingSummaryService {
      * Репозиторий встреч.
      */
     private final MeetingRepository meetingRepository;
-    private final ReportCalendar reportCalendar;
-    private final PlatformTransactionManager transactions;
 
     /**
      * Отправитель сообщений.
@@ -61,6 +52,7 @@ public class MeetingSummaryService {
     /**
      * Сообщить о пропущенных встречах за период.
      */
+    @Transactional
     @Scheduled(cron = "0 0 9 * * 1", zone = "Asia/Tomsk")
     public void reportAboutNotHappenedMeetings() {
         log.info("Scheduled not happened meetings summary started");
@@ -69,7 +61,7 @@ public class MeetingSummaryService {
         var dateAfter = now.minusDays(MEETING_SUMMARY_PERIOD);
 
         var period = MeetingSpecification.startDateAfter(dateAfter);
-        meetingEventsProducer.sendMeetingSummaryEvents(findScheduledMissedMeetings(period, now));
+        meetingEventsProducer.sendMeetingSummaryEvents(findMissedMeetings(period, now));
         log.info("Scheduled not happened meetings summary completed");
     }
 
@@ -81,40 +73,17 @@ public class MeetingSummaryService {
         var week = MeetingSpecification.startDateAfter(start).and(MeetingSpecification.startDateBefore(now));
         var organization = OrganizationContext.getOrganizationId().filter(id -> !OrganizationContext.isOverlord());
         var period = organization.map(id -> week.and(MeetingSpecification.organizationEquals(id))).orElse(week);
-        return findMissedMeetings(period, now, true);
-    }
-
-    private List<MeetingSummaryEvent> findScheduledMissedMeetings(
-            Specification<Meeting> period, OffsetDateTime now) {
-        var read = new TransactionTemplate(transactions);
-        read.setReadOnly(true);
-        read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        try {
-            return read.execute(status -> findMissedMeetings(period, now, true));
-        } catch (DataAccessException exception) {
-            if (!(NestedExceptionUtils.getMostSpecificCause(exception) instanceof SQLException sql)
-                    || !isSchemaUnavailable(sql.getSQLState())) {
-                throw exception;
-            }
-            log.warn("Stream calendar unavailable (SQLSTATE {}). Generating weekly summary without gap filtering.",
-                    sql.getSQLState());
-            return read.execute(status -> findMissedMeetings(period, now, false));
-        }
-    }
-
-    private static boolean isSchemaUnavailable(String state) {
-        return "42P01".equals(state) || "3F000".equals(state) || "42501".equals(state);
+        return findMissedMeetings(period, now);
     }
 
     private List<MeetingSummaryEvent> findMissedMeetings(
-            Specification<Meeting> period, OffsetDateTime now, boolean applyCalendar) {
+            Specification<Meeting> period, OffsetDateTime now) {
         Specification<Meeting> isCancelled = MeetingSpecification.withStatus(MeetingStatus.COMPLETED_AS_NOT_HAPPENED);
         Specification<Meeting> isScheduled = MeetingSpecification.withStatus(MeetingStatus.SCHEDULED);
         Specification<Meeting> isOverdue = MeetingSpecification.startDateBefore(now);
 
         Specification<Meeting> statusCondition = isCancelled.or(isScheduled.and(isOverdue));
-        var baseSpec = period.and(statusCondition);
-        var spec = applyCalendar ? baseSpec.and(reportCalendar.included(null)) : baseSpec;
+        var spec = period.and(statusCondition);
 
         List<Meeting> meetings = meetingRepository.findAll(spec);
         List<MeetingSummaryEvent> meetingSummaryEvents = new ArrayList<>();
@@ -131,6 +100,7 @@ public class MeetingSummaryService {
                     .meetingLink(getMeetingLink(meeting))
                     .teamCardId(meeting.getTeamCardId())
                     .trackerFullName(trackerFullName)
+                    .meetingDate(meeting.getStartDate().atZoneSameInstant(REPORT_ZONE).toLocalDate().toString())
                     .build();
 
             meetingSummaryEvents.add(meetingSummaryEvent);

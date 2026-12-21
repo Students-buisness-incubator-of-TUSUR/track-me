@@ -118,11 +118,8 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
 
     private void loadAdjustments(List<UUID> ids, Map<UUID, Adjustment> changes) {
         var rows = entityManager.createNativeQuery("""
-                with excluded as (
-                    select m.team_card_id, m.id, m.status
-                    from meeting m
-                    where m.team_card_id in (:ids)
-                      and exists (
+                with selected_meetings as (
+                    select m.team_card_id, m.id, m.status, exists (
                           select 1
                           from meeting_stream link
                           join {h-schema}stream_report_gap g on g.stream_id = link.stream_id
@@ -140,13 +137,18 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
                             ))
                             and m.start_date >= (cast(g.first_day as timestamp) at time zone 'Asia/Tomsk')
                             and m.start_date < (cast(g.next_start as timestamp) at time zone 'Asia/Tomsk')
-                      )
+                      ) as in_gap
+                    from meeting m
+                    where m.team_card_id in (:ids)
                 )
-                select e.team_card_id, count(*) filter (where e.status = 'COMPLETED'),
+                select e.team_card_id, count(*) filter (where e.status = 'COMPLETED' and not e.in_gap),
                        coalesce((select round(avg(mg.grade), 2) from {h-schema}meeting_grade mg
                                  where mg.team_card_id = e.team_card_id
-                                 and not exists (select 1 from excluded x where x.id = mg.meeting_id)), 0)
-                from excluded e group by e.team_card_id
+                                 and not exists (select 1 from selected_meetings x
+                                                 where x.id = mg.meeting_id and x.in_gap)), 0)
+                from selected_meetings e
+                group by e.team_card_id
+                having bool_or(e.in_gap)
                 """, Object[].class)
                 .setParameter("ids", ids).getResultList();
         for (Object value : rows) {
@@ -157,25 +159,13 @@ public class TeamCardsRepositoryImpl implements TeamCardsRepositoryCustom {
 
     @Override
     public Map<String, Double> getAverageGradesByUser(Specification<TeamCard> spec) {
-        return getAverageGradesByUser(spec, Map.of());
-    }
-
-    @Override
-    public Map<String, Double> getAverageGradesByUser(Specification<TeamCard> spec,
-                                                      Map<UUID, Adjustment> changes) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<Tuple> query = cb.createTupleQuery();
         Root<TeamCard> root = query.from(TeamCard.class);
 
-        jakarta.persistence.criteria.Expression<BigDecimal> grade = root.get("averageGrade");
-        if (!changes.isEmpty()) {
-            var adjusted = cb.<UUID, BigDecimal>selectCase(root.<UUID>get("id"));
-            changes.forEach((id, change) -> adjusted.when(id, change.grade()));
-            grade = adjusted.otherwise(grade);
-        }
         query.multiselect(
                 root.get(USERNAME_FIELD).alias(USERNAME_FIELD),
-                cb.avg(grade).alias("avgGrade")
+                cb.avg(root.get("averageGrade")).alias("avgGrade")
         );
 
         if (spec != null) {

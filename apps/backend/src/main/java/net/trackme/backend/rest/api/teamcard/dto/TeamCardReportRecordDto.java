@@ -45,10 +45,10 @@ public record TeamCardReportRecordDto(
         @Schema(description = "Пассивный статус команды (отчислена)")
         Boolean passive
 ) {
-    public TeamCardReportRecordDto excludingGapMeetings(int excluded, BigDecimal grade) {
+    public TeamCardReportRecordDto withMeetingsCountFact(int completedMeetings) {
         return new TeamCardReportRecordDto(organizationName, streamId, streamName, startDate,
-                endDate, teamCardName, teamId, username, grade, averageUserGrade, meetingsCountPlan,
-                meetingsCountFact == null ? null : Math.max(0, meetingsCountFact - excluded),
+                endDate, teamCardName, teamId, username, averageTeamGrade, averageUserGrade, meetingsCountPlan,
+                completedMeetings,
                 ntiMarkets, readinessLevel, passive);
     }
 
