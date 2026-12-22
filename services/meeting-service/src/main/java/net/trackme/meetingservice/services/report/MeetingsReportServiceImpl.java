@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -43,6 +44,7 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
     private static final Sort DEFAULT_SORT = DEFAULT_GROUP_BY_SORT.and(DEFAULT_INNER_SORT);
 
     private final MeetingRepository meetingRepository;
+    private final ReportCalendar reportCalendar;
     private final MeetingMapper meetingMapper;
     private final MeetingsReportExcelGenerator excelGenerator;
 
@@ -94,8 +96,10 @@ public class MeetingsReportServiceImpl implements MeetingsReportService {
             int exportLimit,
             OutputStream outputStream
     ) throws IOException {
-        Specification<Meeting> baseSpec = buildBaseSpec(streamId, filters);
-        String streamName = streamId.toString();
+        var exportStream = Objects.requireNonNull(streamId);
+        Specification<Meeting> baseSpec = buildBaseSpec(exportStream, filters)
+                .and(reportCalendar.outsideBreak(exportStream));
+        String streamName = exportStream.toString();
         Sort effectiveSort = calculateEffectiveSort(sort);
 
         var recordStream = IntStream.iterate(0, i -> i + 1)

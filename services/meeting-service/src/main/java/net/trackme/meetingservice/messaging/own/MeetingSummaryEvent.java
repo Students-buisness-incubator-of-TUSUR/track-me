@@ -9,5 +9,6 @@ public record MeetingSummaryEvent(
         UUID teamCardId,
         String meetingNumber,
         String meetingLink,
-        String trackerFullName
+        String trackerFullName,
+        String meetingDate
 ) { }
