@@ -1,5 +1,7 @@
 package net.trackme.backend.messaging;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.UUID;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -11,5 +13,6 @@ public record TeamCardLowGradeSummaryEvent(
         BigDecimal averageGrade,
         String trackerFullName,
         String organizationId,
-        String organizationName
+        String organizationName,
+        @JsonIgnore UUID teamCardId
 ) {}

@@ -99,6 +99,7 @@ public class MeetingSummaryService {
                     .meetingLink(getMeetingLink(meeting))
                     .teamCardId(meeting.getTeamCardId())
                     .trackerFullName(trackerFullName)
+                    .meetingDate(meeting.getStartDate().atZoneSameInstant(REPORT_ZONE).toLocalDate().toString())
                     .build();
 
             meetingSummaryEvents.add(meetingSummaryEvent);

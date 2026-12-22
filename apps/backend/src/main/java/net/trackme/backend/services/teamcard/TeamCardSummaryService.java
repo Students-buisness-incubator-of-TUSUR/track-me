@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -107,11 +108,15 @@ public class TeamCardSummaryService {
                 }
 
                 getStreamByTeamCard(teamCard).ifPresentOrElse(stream -> {
+                    if (isInTrackingBreak(stream, meetingSummaryEvent.get("meetingDate"))) {
+                        return;
+                    }
                     String trackerFullName = meetingSummaryEvent.getOrDefault(
                             "trackerFullName", "Не назначен");
 
                     TeamCardSummaryEvent teamCardSummaryEvent =
                             TeamCardSummaryEvent.builder()
+                                    .teamCardId(teamCard.getId())
                                     .teamCardName(teamCard.getName())
                                     .streamName(stream.getName())
                                     .meetingNumber(meetingSummaryEvent.get("meetingNumber"))
@@ -129,6 +134,20 @@ public class TeamCardSummaryService {
         }
 
         return teamCardSummaryEvents;
+    }
+
+    private static boolean isInTrackingBreak(Stream stream, String meetingDate) {
+        var stages = stream.getTrackingStages();
+        if (meetingDate == null || stages == null || stages.size() < 2) {
+            return false;
+        }
+        var date = LocalDate.parse(meetingDate);
+        for (int i = 1; i < stages.size(); i++) {
+            if (date.isAfter(stages.get(i - 1).endDate()) && date.isBefore(stages.get(i).startDate())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -190,6 +209,7 @@ public class TeamCardSummaryService {
                     teamCard.getAverageGrade());
 
                 TeamCardLowGradeSummaryEvent event = TeamCardLowGradeSummaryEvent.builder()
+                        .teamCardId(teamCard.getId())
                         .teamCardName(teamCard.getName())
                         .streamName(stream.getName())
                         .averageGrade(teamCard.getAverageGrade())

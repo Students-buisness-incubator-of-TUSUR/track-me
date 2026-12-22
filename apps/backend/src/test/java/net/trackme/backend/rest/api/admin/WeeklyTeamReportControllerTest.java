@@ -52,7 +52,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
     @WithMockUser(roles = "ADMIN")
     void previousReportDownloadsArchivedRows() throws Exception {
         var rows = List.of(lowGradeRow("Команда", UUID.randomUUID()));
-        var csv = WeeklyTeamReports.lowGradeCsv(rows);
+        var csv = weeklyTeamReports.lowGradeCsv(rows);
         weeklyTeamReports.archiveLowGrade(Instant.now(), rows);
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS"))
@@ -83,7 +83,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                         .with(jwt().jwt(token -> token.claim("organization_id", ownOrganization.toString()))
                                 .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
-                .andExpect(content().bytes(WeeklyTeamReports.lowGradeCsv(List.of(own)).getBytes(StandardCharsets.UTF_8)));
+                .andExpect(content().bytes(weeklyTeamReports.lowGradeCsv(List.of(own)).getBytes(StandardCharsets.UTF_8)));
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS")
                         .with(jwt().jwt(token -> token.claim("organization_id", UUID.randomUUID().toString()))
@@ -102,6 +102,9 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                                     .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString(own.getName())))
+                    .andExpect(content().string(containsString("Средний рейтинг;Ссылка на команду")))
+                    .andExpect(content().string(containsString("/teamcard/" + own.getId())))
+                    .andExpect(content().string(not(containsString("/teamcard/" + other.getId()))))
                     .andExpect(content().string(not(containsString(other.getName()))));
         } finally {
             teamCards.deleteAll(List.of(own, other));
@@ -111,7 +114,9 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
     @Test
     @WithMockUser(roles = "SUPER_ADMIN")
     void missedMeetingArchiveEscapesCsvFields() throws Exception {
+        var teamId = UUID.randomUUID();
         var row = TeamCardSummaryEvent.builder()
+                .teamCardId(teamId)
                 .teamCardName("  =1+1")
                 .streamName("Поток; \"А\"")
                 .meetingNumber("1")
@@ -121,6 +126,8 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
 
         mockMvc.perform(get(REPORTS + "/missed-meetings").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Номер встречи;Ссылка;Ссылка на команду")))
+                .andExpect(content().string(containsString("/teamcard/" + teamId)))
                 .andExpect(content().string(containsString(
                         "\"'  =1+1\";\"Поток; \"\"А\"\"\";\"\";\"1\";\"https://example.org/meeting\"")));
     }
@@ -136,7 +143,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
 
     private TeamCardLowGradeSummaryEvent lowGradeRow(String team, UUID organization) {
         return new TeamCardLowGradeSummaryEvent(team, "Поток", new BigDecimal("0.20"), "Трекер",
-                organization.toString(), "Организация");
+                organization.toString(), "Организация", UUID.randomUUID());
     }
 
     @Test

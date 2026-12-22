@@ -78,7 +78,8 @@ class MeetingEventsProducerTest {
                 UUID.randomUUID(),
                 "meeting-number",
                 "meeting-link",
-                "Иванов Иван Иванович"
+                "Иванов Иван Иванович",
+                "2027-01-07"
         ));
 
         producer.sendMeetingSummaryEvents(events);
