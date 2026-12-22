@@ -71,6 +71,10 @@ public class UserEntity extends VersionedBusinessEntity<UUID> {
   @Column(name = "account_non_locked")
   private Boolean accountNonLocked = true;
 
+  @ColumnDefault("true")
+  @Column(name = "meeting_reminders_enabled", nullable = false)
+  private boolean meetingRemindersEnabled = true;
+
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumn(name = "organization_id")
   private OrganizationEntity organization;

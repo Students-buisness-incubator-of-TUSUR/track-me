@@ -19,7 +19,6 @@ import java.util.Objects;
 public class TeamCardEventsListener {
 
     private static final String INVITE_TEMPLATE = "email-meeting-invite.html";
-    private static final String REMINDER_TEMPLATE = "email-meeting-reminder.html";
     private static final String INVITE_SUBJECT = "Приглашение на встречу";
 
     private final NotificationService notificationService;
@@ -112,7 +111,7 @@ public class TeamCardEventsListener {
                     event.teamName(),
                     event.meetingLink(),
                     event.startDate(),
-                    REMINDER_TEMPLATE,
+                    NotificationService.REMINDER_TEMPLATE,
                     subject,
                     Map.of("daysUntilMeeting", days));
         } else {

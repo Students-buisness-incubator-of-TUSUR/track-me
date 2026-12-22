@@ -14,3 +14,6 @@ databaseChangeLog:
   - include:
       file: google-identity.sql
       relativeToChangelogFile: true
+  - include:
+      file: meeting-reminders.sql
+      relativeToChangelogFile: true

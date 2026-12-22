@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 public interface NotificationService {
+    String REMINDER_TEMPLATE = "email-meeting-reminder.html";
+
     void sendMeetingNotHappenedNotification(String teamCardUsername,
                                             String teamCardName,
                                             String streamName,

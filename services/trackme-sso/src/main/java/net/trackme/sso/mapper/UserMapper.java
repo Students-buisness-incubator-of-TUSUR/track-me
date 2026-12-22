@@ -33,7 +33,12 @@ public interface UserMapper {
   @Mapping(target = "organizationName",
       expression = "java(userEntity.getOrganization() == null ? null "
           + ": userEntity.getOrganization().getName())")
+  @Mapping(target = "meetingRemindersEnabled", ignore = true)
   UserDto userEntityToUserDto(UserEntity userEntity);
+
+  @InheritConfiguration(name = "userEntityToUserDto")
+  @Mapping(target = "meetingRemindersEnabled", source = "meetingRemindersEnabled")
+  UserDto toOwnProfile(UserEntity userEntity);
 
   @Mapping(target = "version", ignore = true)
   @Mapping(target = "username", ignore = true)
