@@ -1,9 +1,9 @@
 package net.trackme.backend.rest.api.admin;
 
 import net.trackme.backend.services.teamcard.report.WeeklyTeamReportExcelGenerator;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.trackme.backend.services.teamcard.TeamCardSummaryService;
@@ -55,14 +55,14 @@ public class WeeklyTeamReportController {
 
     @GetMapping("/low-grade")
     public ResponseEntity<byte[]> lowGrade(@RequestParam(defaultValue = "CURRENT") Period period) {
-        return download(period, Kind.LOW_GRADE, "low-grade", () ->
+        return download(period, Kind.LOW_GRADE, "Сводка низкий рейтинг", () ->
                 reports.currentLowGradeCsv(summaries.buildLowGradeSummary()));
     }
 
     @GetMapping("/missed-meetings")
     public ResponseEntity<byte[]> missedMeetings(@RequestParam(defaultValue = "CURRENT") Period period,
             @AuthenticationPrincipal Jwt jwt) {
-        return download(period, Kind.MISSED_MEETINGS, "missed-meetings", () ->
+        return download(period, Kind.MISSED_MEETINGS, "Сводка пропущенные встречи", () ->
                 reports.currentMissedMeetingsCsv(summaries.buildMissedMeetingSummary(fetchMissedMeetings(jwt))));
     }
 
@@ -100,7 +100,7 @@ public class WeeklyTeamReportController {
                 .cacheControl(CacheControl.noStore())
                 .contentType(XLSX)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(filename + "-" + period.name().toLowerCase(Locale.ROOT) + ".xlsx").build().toString())
+                        .filename(filename + ".xlsx", StandardCharsets.UTF_8).build().toString())
                 .body(WeeklyTeamReportExcelGenerator.generate(csv, kind));
     }
 }
