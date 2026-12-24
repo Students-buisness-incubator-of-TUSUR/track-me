@@ -1,9 +1,9 @@
 package net.trackme.backend.rest.api.admin;
 
+import net.trackme.backend.services.teamcard.report.WeeklyTeamReportExcelGenerator;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.trackme.backend.services.teamcard.TeamCardSummaryService;
@@ -33,7 +33,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/admin/reports")
 public class WeeklyTeamReportController {
-    private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
+    private static final MediaType XLSX = MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     private final TeamCardSummaryService summaries;
     private final WeeklyTeamReports reports;
     private final RestClient meetings;
@@ -54,14 +55,14 @@ public class WeeklyTeamReportController {
 
     @GetMapping("/low-grade")
     public ResponseEntity<byte[]> lowGrade(@RequestParam(defaultValue = "CURRENT") Period period) {
-        return download(period, Kind.LOW_GRADE, "low-grade", () ->
+        return download(period, Kind.LOW_GRADE, "Сводка низкий рейтинг", () ->
                 reports.currentLowGradeCsv(summaries.buildLowGradeSummary()));
     }
 
     @GetMapping("/missed-meetings")
     public ResponseEntity<byte[]> missedMeetings(@RequestParam(defaultValue = "CURRENT") Period period,
             @AuthenticationPrincipal Jwt jwt) {
-        return download(period, Kind.MISSED_MEETINGS, "missed-meetings", () ->
+        return download(period, Kind.MISSED_MEETINGS, "Сводка пропущенные встречи", () ->
                 reports.currentMissedMeetingsCsv(summaries.buildMissedMeetingSummary(fetchMissedMeetings(jwt))));
     }
 
@@ -95,11 +96,12 @@ public class WeeklyTeamReportController {
         if (csv.isEmpty()) {
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         }
+        var periodLabel = period == Period.CURRENT ? "текущая неделя" : "прошлая неделя";
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .contentType(CSV)
+                .contentType(XLSX)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(filename + "-" + period.name().toLowerCase(Locale.ROOT) + ".csv").build().toString())
-                .body(csv.getBytes(StandardCharsets.UTF_8));
+                        .filename(filename + " — " + periodLabel + ".xlsx", StandardCharsets.UTF_8).build().toString())
+                .body(WeeklyTeamReportExcelGenerator.generate(csv, kind));
     }
 }
