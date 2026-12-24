@@ -163,7 +163,7 @@ public class TeamCardsReportExcelGenerator {
     /**
      * Контейнер стилей
      */
-    static class Styles {
+    private static class Styles {
         final CellStyle title;
         final CellStyle header;
         final CellStyle text;
