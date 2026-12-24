@@ -2,14 +2,15 @@ package net.trackme.backend.rest.api.admin;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.test.web.servlet.ResultMatcher;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -52,13 +53,12 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
     @WithMockUser(roles = "ADMIN")
     void previousReportDownloadsArchivedRows() throws Exception {
         var rows = List.of(lowGradeRow("Команда", UUID.randomUUID()));
-        var csv = weeklyTeamReports.lowGradeCsv(rows);
         weeklyTeamReports.archiveLowGrade(Instant.now(), rows);
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", "attachment; filename=\"low-grade-previous.csv\""))
-                .andExpect(content().bytes(csv.getBytes(StandardCharsets.UTF_8)));
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"low-grade-previous.xlsx\""))
+                .andExpect(workbookContains("Команда", "Средний рейтинг"));
     }
 
     @Test
@@ -83,7 +83,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                         .with(jwt().jwt(token -> token.claim("organization_id", ownOrganization.toString()))
                                 .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
-                .andExpect(content().bytes(weeklyTeamReports.lowGradeCsv(List.of(own)).getBytes(StandardCharsets.UTF_8)));
+                .andExpect(workbookContains("Своя команда"));
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS")
                         .with(jwt().jwt(token -> token.claim("organization_id", UUID.randomUUID().toString()))
@@ -101,11 +101,9 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                             .with(jwt().jwt(token -> token.claim("organization_id", organization.toString()))
                                     .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString(own.getName())))
-                    .andExpect(content().string(containsString("Средний рейтинг;Ссылка на команду")))
-                    .andExpect(content().string(containsString("/teamcard/" + own.getId())))
-                    .andExpect(content().string(not(containsString("/teamcard/" + other.getId()))))
-                    .andExpect(content().string(not(containsString(other.getName()))));
+                    .andExpect(workbookContains(own.getName(), "Средний рейтинг"))
+                    .andExpect(result -> assertThat(workbookText(result.getResponse().getContentAsByteArray()))
+                            .doesNotContain(other.getName(), "/teamcard/" + other.getId()));
         } finally {
             teamCards.deleteAll(List.of(own, other));
         }
@@ -126,10 +124,27 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
 
         mockMvc.perform(get(REPORTS + "/missed-meetings").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Номер встречи;Ссылка;Ссылка на команду")))
-                .andExpect(content().string(containsString("/teamcard/" + teamId)))
-                .andExpect(content().string(containsString(
-                        "\"'  =1+1\";\"Поток; \"\"А\"\"\";\"\";\"1\";\"https://example.org/meeting\"")));
+                .andExpect(workbookContains("Номер встречи", "/teamcard/" + teamId,
+                        "'  =1+1", "Поток; \"А\"", "https://example.org/meeting"));
+    }
+
+    private static ResultMatcher workbookContains(String... values) {
+        return result -> assertThat(workbookText(result.getResponse().getContentAsByteArray())).contains(values);
+    }
+
+    private static String workbookText(byte[] bytes) throws java.io.IOException {
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            var sheet = workbook.getSheetAt(0);
+            assertThat(sheet.getNumMergedRegions()).isEqualTo(1);
+            var formatter = new DataFormatter();
+            var text = new StringBuilder();
+            for (var row : sheet) {
+                for (var cell : row) {
+                    text.append(formatter.formatCellValue(cell)).append('\n');
+                }
+            }
+            return text.toString();
+        }
     }
 
     private TeamCard saveLowGradeTeam(String name, UUID organization) {

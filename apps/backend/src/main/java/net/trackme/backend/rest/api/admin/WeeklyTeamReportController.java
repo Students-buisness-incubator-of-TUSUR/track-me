@@ -1,6 +1,6 @@
 package net.trackme.backend.rest.api.admin;
 
-import java.nio.charset.StandardCharsets;
+import net.trackme.backend.services.teamcard.report.WeeklyTeamReportExcelGenerator;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -33,7 +33,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/admin/reports")
 public class WeeklyTeamReportController {
-    private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
+    private static final MediaType XLSX = MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     private final TeamCardSummaryService summaries;
     private final WeeklyTeamReports reports;
     private final RestClient meetings;
@@ -97,9 +98,9 @@ public class WeeklyTeamReportController {
         }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .contentType(CSV)
+                .contentType(XLSX)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(filename + "-" + period.name().toLowerCase(Locale.ROOT) + ".csv").build().toString())
-                .body(csv.getBytes(StandardCharsets.UTF_8));
+                        .filename(filename + "-" + period.name().toLowerCase(Locale.ROOT) + ".xlsx").build().toString())
+                .body(WeeklyTeamReportExcelGenerator.generate(csv, kind));
     }
 }
