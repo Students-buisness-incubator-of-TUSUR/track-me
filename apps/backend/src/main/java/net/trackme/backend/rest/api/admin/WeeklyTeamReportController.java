@@ -96,11 +96,12 @@ public class WeeklyTeamReportController {
         if (csv.isEmpty()) {
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         }
+        var periodLabel = period == Period.CURRENT ? "текущая неделя" : "прошлая неделя";
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(XLSX)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(filename + ".xlsx", StandardCharsets.UTF_8).build().toString())
+                        .filename(filename + " — " + periodLabel + ".xlsx", StandardCharsets.UTF_8).build().toString())
                 .body(WeeklyTeamReportExcelGenerator.generate(csv, kind));
     }
 }

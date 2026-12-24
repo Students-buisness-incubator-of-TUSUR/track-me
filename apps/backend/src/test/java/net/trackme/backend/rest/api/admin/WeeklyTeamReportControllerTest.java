@@ -58,7 +58,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
-                .andExpect(downloadName("Сводка низкий рейтинг.xlsx"))
+                .andExpect(downloadName("Сводка низкий рейтинг — прошлая неделя.xlsx"))
                 .andExpect(workbookContains("Команда", "Средний рейтинг"));
     }
 
@@ -84,7 +84,14 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                         .with(jwt().jwt(token -> token.claim("organization_id", ownOrganization.toString()))
                                 .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
-                .andExpect(workbookContains("Своя команда"));
+                .andExpect(result -> {
+                    var bytes = result.getResponse().getContentAsByteArray();
+                    try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                        var sheet = workbook.getSheetAt(0);
+                        assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(3);
+                        assertThat(sheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("Своя команда");
+                    }
+                });
 
         mockMvc.perform(get(REPORTS + "/low-grade").param("period", "PREVIOUS")
                         .with(jwt().jwt(token -> token.claim("organization_id", UUID.randomUUID().toString()))
@@ -102,6 +109,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                             .with(jwt().jwt(token -> token.claim("organization_id", organization.toString()))
                                     .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                     .andExpect(status().isOk())
+                    .andExpect(downloadName("Сводка низкий рейтинг — текущая неделя.xlsx"))
                     .andExpect(workbookContains(own.getName(), "Средний рейтинг"))
                     .andExpect(result -> assertThat(workbookText(result.getResponse().getContentAsByteArray()))
                             .doesNotContain(other.getName(), "/teamcard/" + other.getId()));
@@ -118,14 +126,20 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                 .teamCardId(teamId)
                 .teamCardName("  =1+1")
                 .streamName("Поток; \"А\"")
-                .meetingNumber("1")
+                .meetingNumber("01")
                 .meetingLink("https://example.org/meeting")
                 .build();
         weeklyTeamReports.archiveMissedMeetings(Instant.now(), List.of(row));
 
         mockMvc.perform(get(REPORTS + "/missed-meetings").param("period", "PREVIOUS"))
                 .andExpect(status().isOk())
-                .andExpect(downloadName("Сводка пропущенные встречи.xlsx"))
+                .andExpect(downloadName("Сводка пропущенные встречи — прошлая неделя.xlsx"))
+                .andExpect(result -> {
+                    var bytes = result.getResponse().getContentAsByteArray();
+                    try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                        assertThat(workbook.getSheetAt(0).getRow(2).getCell(3).getStringCellValue()).isEqualTo("01");
+                    }
+                })
                 .andExpect(workbookContains("Номер встречи", "/teamcard/" + teamId,
                         "'  =1+1", "Поток; \"А\"", "https://example.org/meeting"));
     }

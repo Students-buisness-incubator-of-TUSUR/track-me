@@ -69,9 +69,9 @@ public final class WeeklyTeamReportExcelGenerator {
     private static void writeCell(Cell cell, String value, boolean lowGrade,
             TeamCardsReportExcelGenerator.Styles styles) {
         int column = cell.getColumnIndex();
-        if (column == 3 && value.matches("\\d+(?:\\.\\d+)?")) {
+        if (lowGrade && column == 3 && value.matches("\\d+(?:\\.\\d+)?")) {
             cell.setCellValue(Double.parseDouble(value));
-            cell.setCellStyle(lowGrade ? styles.number : styles.integer);
+            cell.setCellStyle(styles.number);
             return;
         }
 
