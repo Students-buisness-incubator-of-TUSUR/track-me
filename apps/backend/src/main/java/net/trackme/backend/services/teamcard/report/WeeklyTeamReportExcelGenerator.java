@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import net.trackme.backend.services.teamcard.WeeklyTeamReports.Kind;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.poi.common.usermodel.HyperlinkType;
+import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 
@@ -50,20 +51,7 @@ public final class WeeklyTeamReportExcelGenerator {
                 var row = sheet.createRow(rowIndex++);
                 row.setHeightInPoints(18);
                 for (int column = 0; column < record.size(); column++) {
-                    var value = record.get(column);
-                    var cell = row.createCell(column);
-                    cell.setCellStyle(styles.text);
-                    if (column == 3 && value.matches("[0-9]+(?:\\.[0-9]+)?")) {
-                        cell.setCellValue(Double.parseDouble(value));
-                        cell.setCellStyle(lowGrade ? styles.number : styles.integer);
-                    } else {
-                        cell.setCellValue(value);
-                        if (column >= 4 && (value.startsWith("https://") || value.startsWith("http://"))) {
-                            var link = workbook.getCreationHelper().createHyperlink(HyperlinkType.URL);
-                            link.setAddress(value);
-                            cell.setHyperlink(link);
-                        }
-                    }
+                    writeCell(row.createCell(column), record.get(column), lowGrade, styles);
                 }
             }
 
@@ -75,6 +63,24 @@ public final class WeeklyTeamReportExcelGenerator {
             return output.toByteArray();
         } catch (IOException exception) {
             throw new UncheckedIOException("Не удалось сформировать еженедельную сводку", exception);
+        }
+    }
+
+    private static void writeCell(Cell cell, String value, boolean lowGrade,
+            TeamCardsReportExcelGenerator.Styles styles) {
+        int column = cell.getColumnIndex();
+        if (column == 3 && value.matches("\\d+(?:\\.\\d+)?")) {
+            cell.setCellValue(Double.parseDouble(value));
+            cell.setCellStyle(lowGrade ? styles.number : styles.integer);
+            return;
+        }
+
+        cell.setCellValue(value);
+        cell.setCellStyle(styles.text);
+        if (column >= 4 && (value.startsWith("https://") || value.startsWith("http://"))) {
+            var link = cell.getSheet().getWorkbook().getCreationHelper().createHyperlink(HyperlinkType.URL);
+            link.setAddress(value);
+            cell.setHyperlink(link);
         }
     }
 }
