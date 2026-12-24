@@ -19,7 +19,6 @@ dependencies {
     developmentOnly platform("net.trackme.platform:platform:${trackmePlatformVersion}")
     implementation platform("net.trackme.platform:platform:${trackmePlatformVersion}")
     implementation 'org.apache.poi:poi-ooxml'
-    implementation 'org.apache.commons:commons-csv:1.14.1'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
