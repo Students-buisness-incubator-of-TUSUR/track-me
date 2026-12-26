@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -75,6 +76,47 @@ class StreamAdminRestControllerImplTest extends BaseApplicationTest {
                 .andExpect(jsonPath("$.endDate", is(endDate.toString())))
                 .andExpect(jsonPath("$.description", is("Test description")))
                 .andExpect(jsonPath("$.trackStartDate", is(trackStartDate.toString())));
+    }
+
+    @Test
+    void createStreamRetryWithSameRequestIdIsIdempotentAndChangedPayloadConflicts() throws Exception {
+        var start = LocalDate.now(ZoneId.systemDefault()).plusMonths(1);
+        var requestId = UUID.randomUUID();
+        var body = new HashMap<String, Object>(Map.of(
+                "name", "Idempotent stream",
+                "startDate", start,
+                "endDate", start.plusMonths(2),
+                "meetingsCount", 5,
+                "ntiMarketIds", List.of(ntiMarketRepository.findAll().getFirst().getId()),
+                "requestId", requestId
+        ));
+        var firstResponse = mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("Idempotent stream")))
+                .andReturn().getResponse();
+        var streamId = objectMapper.readTree(firstResponse.getContentAsString()).get("id").asText();
+        var countAfterCreate = streamRepository.count();
+
+        mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(streamId)))
+                .andExpect(jsonPath("$.name", is("Idempotent stream")));
+        assertThat(streamRepository.count()).isEqualTo(countAfterCreate);
+
+        var changedBody = new HashMap<>(body);
+        changedBody.put("name", "Changed name");
+        mockMvc.perform(post("/api/v1/admin/stream")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changedBody)))
+                .andExpect(status().isConflict());
+        assertThat(streamRepository.count()).isEqualTo(countAfterCreate);
     }
 
     @Test

@@ -27,3 +27,24 @@ databaseChangeLog:
             columns:
               - column:
                   name: request_id
+
+  - changeSet:
+      id: stream-add-request-hash
+      author: trackme-backend
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - columnExists:
+                schemaName: ${db_schema}
+                tableName: stream
+                columnName: request_hash
+      changes:
+        - addColumn:
+            schemaName: ${db_schema}
+            tableName: stream
+            columns:
+              - column:
+                  name: request_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: true

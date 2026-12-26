@@ -63,6 +63,10 @@ public class Stream {
     @Column(name = "request_id")
     private UUID requestId;
 
+    /** SHA-256 нормализованного исходного запроса для проверки повтора с тем же requestId. */
+    @Column(name = "request_hash")
+    private String requestHash;
+
     @ManyToMany(fetch = FetchType.EAGER, cascade = CascadeType.DETACH)
     @JoinTable(
             name = "stream_nti_market",
