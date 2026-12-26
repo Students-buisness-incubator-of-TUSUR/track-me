@@ -38,21 +38,22 @@ class SsoOrganizationDirectoryTest {
 
   @Test
   void requiresHttpsForSsoUriUnlessInsecureHttpIsExplicitlyAllowed() {
-    assertThatCode(() -> new SsoOrganizationDirectory(
-        RestClient.builder(), "https://sso.example", false))
+    var builder = RestClient.builder();
+    var httpsUri = "https://sso.example";
+    var httpUri = "http://host.docker.internal:9000";
+    var ftpUri = "ftp://sso.example";
+    var missingHostUri = "https:///without-host";
+
+    assertThatCode(() -> new SsoOrganizationDirectory(builder, httpsUri, false))
         .doesNotThrowAnyException();
-    assertThatCode(() -> new SsoOrganizationDirectory(
-        RestClient.builder(), "http://host.docker.internal:9000", true))
+    assertThatCode(() -> new SsoOrganizationDirectory(builder, httpUri, true))
         .doesNotThrowAnyException();
-    assertThatThrownBy(() -> new SsoOrganizationDirectory(
-        RestClient.builder(), "http://host.docker.internal:9000", false))
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(builder, httpUri, false))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("HTTPS");
-    assertThatThrownBy(() -> new SsoOrganizationDirectory(
-        RestClient.builder(), "ftp://sso.example", true))
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(builder, ftpUri, true))
         .isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> new SsoOrganizationDirectory(
-        RestClient.builder(), "https:///without-host", false))
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(builder, missingHostUri, false))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("хост");
   }
