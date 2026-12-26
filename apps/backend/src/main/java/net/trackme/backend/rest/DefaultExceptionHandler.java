@@ -3,6 +3,7 @@ package net.trackme.backend.rest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import net.trackme.backend.services.exceptions.PPNotFoundException;
+import net.trackme.backend.services.exceptions.StreamRequestConflictException;
 import net.trackme.commons.filters.FilterFieldNotAllowedException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -124,5 +125,17 @@ public class DefaultExceptionHandler {
         .message(ex.getMessage())
         .build();
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(restError);
+  }
+
+  @ResponseBody
+  @ResponseStatus(HttpStatus.CONFLICT)
+  @ExceptionHandler(StreamRequestConflictException.class)
+  public ResponseEntity<RestError> handleStreamRequestConflictException(
+      StreamRequestConflictException ex) {
+    var restError = RestError.builder()
+        .code(HttpStatus.CONFLICT.toString())
+        .message(ex.getMessage())
+        .build();
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(restError);
   }
 }

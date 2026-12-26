@@ -10,14 +10,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import net.trackme.backend.domain.NTIMarket;
 import net.trackme.backend.domain.Stream;
+import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.mapping.StreamMapper;
 import net.trackme.backend.rest.api.stream.StreamCreateDto;
 import net.trackme.backend.rest.api.stream.StreamDto;
 import net.trackme.backend.rest.api.stream.StreamUpdateDto;
+import net.trackme.backend.services.exceptions.StreamRequestConflictException;
 import net.trackme.backend.services.nti.NtiMarketService;
 import net.trackme.backend.services.organization.OrganizationContext;
 import net.trackme.backend.services.organization.OrganizationDirectory;
@@ -76,12 +81,15 @@ class StreamAdminUseCaseOrganizationTest {
   void createStreamReusesExistingStreamByRequestId() {
     var requestId = UUID.randomUUID();
     var dto = createDto(null, requestId);
+    var candidate = new Stream();
     var existing = new Stream();
     existing.setId(STREAM_ID);
     existing.setOrganizationId(ORGANIZATION_ID);
     var resultDto = mock(StreamDto.class);
     when(organizationContext.isOverlord()).thenReturn(false);
     when(organizationContext.getOrganizationId()).thenReturn(Optional.of(ORGANIZATION_ID));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
     when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
     when(streamMapper.mapToDto(existing)).thenReturn(resultDto);
 
@@ -98,6 +106,7 @@ class StreamAdminUseCaseOrganizationTest {
   void createStreamRejectsRequestIdFromAnotherOrganization() {
     var requestId = UUID.randomUUID();
     var dto = createDto(ORGANIZATION_ID, requestId);
+    var candidate = new Stream();
     var existing = new Stream();
     existing.setId(STREAM_ID);
     existing.setOrganizationId(UUID.randomUUID());
@@ -105,6 +114,8 @@ class StreamAdminUseCaseOrganizationTest {
     when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
     when(organizationDirectory.getOrganization(ORGANIZATION_ID, "overlord-token"))
         .thenReturn(new OrganizationInfo(ORGANIZATION_ID, ORGANIZATION_NAME));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
     when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
 
     assertThatThrownBy(() -> useCase.createStream(dto))
@@ -136,6 +147,118 @@ class StreamAdminUseCaseOrganizationTest {
     assertThat(result).isSameAs(resultDto);
     verify(streamService, org.mockito.Mockito.times(2)).findByRequestId(requestId);
     verify(organizationContext).checkOrganizationAccess(ORGANIZATION_ID);
+  }
+
+  @Test
+  void createStreamRejectsExistingStreamWithDifferentPayload() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(null, requestId);
+    var candidate = new Stream();
+    candidate.setName("Новое имя");
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    existing.setName("Прежнее имя");
+    when(organizationContext.isOverlord()).thenReturn(false);
+    when(organizationContext.getOrganizationId()).thenReturn(Optional.of(ORGANIZATION_ID));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
+    when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(StreamRequestConflictException.class)
+        .hasMessageContaining("уже создан с другими данными");
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+  }
+
+  @Test
+  void createStreamRejectsChangedPayloadAfterConcurrentInsertRace() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(ORGANIZATION_ID, requestId);
+    var candidate = new Stream();
+    candidate.setName("Новое имя");
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    existing.setName("Прежнее имя");
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
+    when(organizationDirectory.getOrganization(ORGANIZATION_ID, "overlord-token"))
+        .thenReturn(new OrganizationInfo(ORGANIZATION_ID, ORGANIZATION_NAME));
+    when(streamService.findByRequestId(requestId))
+        .thenReturn(Optional.empty(), Optional.of(existing));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
+    when(streamService.create(candidate))
+        .thenThrow(new DataIntegrityViolationException("duplicate request_id"));
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(StreamRequestConflictException.class);
+    verify(streamService, org.mockito.Mockito.times(2)).findByRequestId(requestId);
+  }
+
+  @Test
+  void createStreamReusesExistingStreamWithSameStagesAndMarkets() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(ORGANIZATION_ID, requestId);
+    var stage = new TrackingStage(LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 10));
+    var market = NTIMarket.builder().id(UUID.randomUUID()).name("market").build();
+    var candidate = new Stream();
+    candidate.setName("Поток");
+    candidate.setStartDate(LocalDate.of(2027, 1, 1));
+    candidate.setEndDate(LocalDate.of(2027, 2, 1));
+    candidate.setTrackStartDate(stage.startDate());
+    candidate.setTrackingStages(List.of(stage));
+    candidate.setMeetingsCount(7);
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    existing.setName(candidate.getName());
+    existing.setStartDate(candidate.getStartDate());
+    existing.setEndDate(candidate.getEndDate());
+    existing.setTrackStartDate(candidate.getTrackStartDate());
+    existing.setTrackingStages(List.of(stage));
+    existing.setMeetingsCount(candidate.getMeetingsCount());
+    existing.setNtiMarkets(Set.of(market));
+    var otherMarket = NTIMarket.builder().id(market.getId()).name("market").build();
+    var resultDto = mock(StreamDto.class);
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
+    when(organizationDirectory.getOrganization(ORGANIZATION_ID, "overlord-token"))
+        .thenReturn(new OrganizationInfo(ORGANIZATION_ID, ORGANIZATION_NAME));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of(otherMarket));
+    when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
+    when(streamMapper.mapToDto(existing)).thenReturn(resultDto);
+
+    var result = useCase.createStream(dto);
+
+    assertThat(result).isSameAs(resultDto);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+  }
+
+  @Test
+  void createStreamRejectsExistingStreamWithDifferentMarkets() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(ORGANIZATION_ID, requestId);
+    var requestedMarket = NTIMarket.builder().id(UUID.randomUUID()).name("requested").build();
+    var storedMarket = NTIMarket.builder().id(UUID.randomUUID()).name("stored").build();
+    var candidate = new Stream();
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    existing.setNtiMarkets(Set.of(storedMarket));
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
+    when(organizationDirectory.getOrganization(ORGANIZATION_ID, "overlord-token"))
+        .thenReturn(new OrganizationInfo(ORGANIZATION_ID, ORGANIZATION_NAME));
+    when(streamMapper.mapFromDto(dto)).thenReturn(candidate);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of(requestedMarket));
+    when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(StreamRequestConflictException.class);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
   }
 
   @Test
