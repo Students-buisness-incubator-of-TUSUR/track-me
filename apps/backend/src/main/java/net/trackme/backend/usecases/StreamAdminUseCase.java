@@ -49,8 +49,12 @@ public class StreamAdminUseCase {
 
     /**
      * Создать новый поток.
+     *
+     * <p>Не оборачивается внешней транзакцией: проверка выбранной организации
+     * может включать HTTP-вызов SSO, и соединение с БД не должно удерживаться во
+     * время этого ожидания. Сохранение потока транзакционно внутри
+     * {@link MutableStreamService#create}.</p>
      */
-    @Transactional
     public StreamDto createStream(StreamCreateDto streamCreateDto) {
         var streamEntity = streamMapper.mapFromDto(streamCreateDto);
         if (streamCreateDto.trackingStages() != null || streamCreateDto.trackStartDate() == null) {

@@ -9,12 +9,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Получает данные организации из SSO API от имени текущего пользователя.
+ *
+ * <p>Использует публичный origin {@code SSO_URI} (HTTPS в dev/prod), чтобы не
+ * передавать пользовательский JWT по внутреннему HTTP-соединению.</p>
  */
 @Service
 public class SsoOrganizationDirectory implements OrganizationDirectory {
@@ -24,7 +28,7 @@ public class SsoOrganizationDirectory implements OrganizationDirectory {
   @Autowired
   public SsoOrganizationDirectory(
       RestClient.Builder builder,
-      @Value("${SSO_INNER_URI:http://trackme-sso:9000}") String ssoUri) {
+      @Value("${SSO_URI:http://localhost:9000}") String ssoUri) {
     this(createClient(builder, ssoUri));
   }
 
@@ -36,7 +40,8 @@ public class SsoOrganizationDirectory implements OrganizationDirectory {
     var factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofSeconds(3));
     factory.setReadTimeout(Duration.ofSeconds(5));
-    return builder.baseUrl(ssoUri).requestFactory(factory).build();
+    var baseUrl = StringUtils.trimTrailingCharacter(ssoUri.trim(), '/');
+    return builder.baseUrl(baseUrl).requestFactory(factory).build();
   }
 
   @Override
