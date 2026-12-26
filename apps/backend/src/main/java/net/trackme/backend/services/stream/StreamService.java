@@ -7,11 +7,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface StreamService {
 
   Stream getById(UUID id);
+
+  Optional<Stream> findByRequestId(UUID requestId);
 
   Page<Stream> findAllActive(Pageable pageable);
 

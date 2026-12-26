@@ -16,6 +16,7 @@ import java.util.UUID;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.mapping.StreamMapper;
 import net.trackme.backend.rest.api.stream.StreamCreateDto;
+import net.trackme.backend.rest.api.stream.StreamDto;
 import net.trackme.backend.rest.api.stream.StreamUpdateDto;
 import net.trackme.backend.services.nti.NtiMarketService;
 import net.trackme.backend.services.organization.OrganizationContext;
@@ -24,6 +25,7 @@ import net.trackme.backend.services.organization.OrganizationInfo;
 import net.trackme.backend.services.stream.MutableStreamService;
 import net.trackme.commons.filters.FilterRequest;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
@@ -68,6 +70,72 @@ class StreamAdminUseCaseOrganizationTest {
     assertThat(stream.getOrganizationId()).isEqualTo(ORGANIZATION_ID);
     assertThat(stream.getOrganizationName()).isEqualTo(ORGANIZATION_NAME);
     verifyNoInteractions(organizationDirectory);
+  }
+
+  @Test
+  void createStreamReusesExistingStreamByRequestId() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(null, requestId);
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    var resultDto = mock(StreamDto.class);
+    when(organizationContext.isOverlord()).thenReturn(false);
+    when(organizationContext.getOrganizationId()).thenReturn(Optional.of(ORGANIZATION_ID));
+    when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
+    when(streamMapper.mapToDto(existing)).thenReturn(resultDto);
+
+    var result = useCase.createStream(dto);
+
+    assertThat(result).isSameAs(resultDto);
+    verify(organizationContext).checkOrganizationAccess(ORGANIZATION_ID);
+    verify(streamService).findByRequestId(requestId);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+    verifyNoInteractions(organizationDirectory);
+  }
+
+  @Test
+  void createStreamRejectsRequestIdFromAnotherOrganization() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(ORGANIZATION_ID, requestId);
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(UUID.randomUUID());
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
+    when(organizationDirectory.getOrganization(ORGANIZATION_ID, "overlord-token"))
+        .thenReturn(new OrganizationInfo(ORGANIZATION_ID, ORGANIZATION_NAME));
+    when(streamService.findByRequestId(requestId)).thenReturn(Optional.of(existing));
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(AccessDeniedException.class);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+  }
+
+  @Test
+  void createStreamRecoversExistingStreamAfterConcurrentInsertRace() {
+    var requestId = UUID.randomUUID();
+    var dto = createDto(null, requestId);
+    var stream = new Stream();
+    var existing = new Stream();
+    existing.setId(STREAM_ID);
+    existing.setOrganizationId(ORGANIZATION_ID);
+    var resultDto = mock(StreamDto.class);
+    when(organizationContext.isOverlord()).thenReturn(false);
+    when(organizationContext.getOrganizationId()).thenReturn(Optional.of(ORGANIZATION_ID));
+    when(streamService.findByRequestId(requestId))
+        .thenReturn(Optional.empty(), Optional.of(existing));
+    when(streamMapper.mapFromDto(dto)).thenReturn(stream);
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
+    when(streamService.create(stream))
+        .thenThrow(new DataIntegrityViolationException("duplicate request_id"));
+    when(streamMapper.mapToDto(existing)).thenReturn(resultDto);
+
+    var result = useCase.createStream(dto);
+
+    assertThat(result).isSameAs(resultDto);
+    verify(streamService, org.mockito.Mockito.times(2)).findByRequestId(requestId);
+    verify(organizationContext).checkOrganizationAccess(ORGANIZATION_ID);
   }
 
   @Test
@@ -190,7 +258,11 @@ class StreamAdminUseCaseOrganizationTest {
   }
 
   private static StreamCreateDto createDto(UUID organizationId) {
+    return createDto(organizationId, null);
+  }
+
+  private static StreamCreateDto createDto(UUID organizationId, UUID requestId) {
     return new StreamCreateDto("Поток", null, null, List.of(), null,
-        java.time.LocalDate.of(2027, 1, 1), null, null, organizationId);
+        java.time.LocalDate.of(2027, 1, 1), null, null, organizationId, requestId);
   }
 }

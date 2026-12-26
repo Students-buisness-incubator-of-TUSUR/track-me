@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static net.trackme.backend.domain.spec.StreamSpecification.byId;
@@ -28,6 +29,11 @@ public abstract class AbstractStreamService implements StreamService {
     public Stream getById(UUID id) {
         return streamRepository.findById(id)
                 .orElseThrow(() -> new StreamNotFoundException(id));
+    }
+
+    @Override
+    public Optional<Stream> findByRequestId(UUID requestId) {
+        return streamRepository.findByRequestId(requestId);
     }
 
     @Override

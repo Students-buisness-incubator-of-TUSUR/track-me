@@ -1,0 +1,29 @@
+databaseChangeLog:
+  - changeSet:
+      id: stream-add-request-id
+      author: trackme-backend
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - columnExists:
+                schemaName: ${db_schema}
+                tableName: stream
+                columnName: request_id
+      changes:
+        - addColumn:
+            schemaName: ${db_schema}
+            tableName: stream
+            columns:
+              - column:
+                  name: request_id
+                  type: UUID
+                  constraints:
+                    nullable: true
+        - createIndex:
+            schemaName: ${db_schema}
+            tableName: stream
+            indexName: uq_stream_request_id
+            unique: true
+            columns:
+              - column:
+                  name: request_id

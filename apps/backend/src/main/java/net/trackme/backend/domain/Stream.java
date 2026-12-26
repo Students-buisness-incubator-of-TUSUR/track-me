@@ -59,6 +59,10 @@ public class Stream {
     @Column(name = "organization_name")
     private String organizationName;
 
+    /** Клиентский идентификатор операции создания для безопасного повтора запроса. */
+    @Column(name = "request_id")
+    private UUID requestId;
+
     @ManyToMany(fetch = FetchType.EAGER, cascade = CascadeType.DETACH)
     @JoinTable(
             name = "stream_nti_market",

@@ -13,8 +13,10 @@ import net.trackme.backend.rest.api.stream.StreamUpdateDto;
 import net.trackme.backend.services.nti.NtiMarketService;
 import net.trackme.backend.services.organization.OrganizationContext;
 import net.trackme.backend.services.organization.OrganizationDirectory;
+import net.trackme.backend.services.organization.OrganizationInfo;
 import net.trackme.backend.services.stream.MutableStreamService;
 import net.trackme.commons.filters.FilterRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -56,19 +58,38 @@ public class StreamAdminUseCase {
      * {@link MutableStreamService#create}.</p>
      */
     public StreamDto createStream(StreamCreateDto streamCreateDto) {
+        var requestedOrganizationId = streamCreateDto.organizationId();
+        var organization = resolveOrganization(requestedOrganizationId);
+        var requestId = streamCreateDto.requestId();
+        if (requestId != null) {
+            var existing = streamService.findByRequestId(requestId);
+            if (existing.isPresent()) {
+                return existingStreamDto(existing.get(), requestedOrganizationId);
+            }
+        }
+
         var streamEntity = streamMapper.mapFromDto(streamCreateDto);
+        streamEntity.setRequestId(requestId);
         if (streamCreateDto.trackingStages() != null || streamCreateDto.trackStartDate() == null) {
             var stages = streamCreateDto.trackingStages();
             applyTrackingStages(streamEntity, stages == null ? List.of() : stages);
         }
-        applyOrganization(streamEntity, streamCreateDto.organizationId());
+        applyOrganization(streamEntity, requestedOrganizationId, organization);
         var ntiMarkets = ntiMarketService.getNtiMarkets(streamCreateDto.ntiMarketIds());
         streamEntity.addNtiMarkets(ntiMarkets);
 
-        var savedStream = streamService.create(streamEntity);
-
-        log.info("Stream created: {}", savedStream.getId());
-        return streamMapper.mapToDto(savedStream);
+        try {
+            var savedStream = streamService.create(streamEntity);
+            log.info("Stream created: {}", savedStream.getId());
+            return streamMapper.mapToDto(savedStream);
+        } catch (DataIntegrityViolationException exception) {
+            if (requestId == null) {
+                throw exception;
+            }
+            var existing = streamService.findByRequestId(requestId)
+                    .orElseThrow(() -> exception);
+            return existingStreamDto(existing, requestedOrganizationId);
+        }
     }
 
     /**
@@ -155,26 +176,44 @@ public class StreamAdminUseCase {
         stream.setTrackStartDate(sorted.isEmpty() ? start : sorted.getFirst().startDate());
     }
 
-    private void applyOrganization(Stream stream, UUID requestedOrganizationId) {
-        if (requestedOrganizationId != null) {
-            if (!organizationContext.isOverlord()) {
-                throw new AccessDeniedException(
-                        "Только OVERLORD может создать поток в выбранной организации.");
+    private OrganizationInfo resolveOrganization(UUID requestedOrganizationId) {
+        if (requestedOrganizationId == null) {
+            if (organizationContext.isOverlord()) {
+                throw new IllegalArgumentException(
+                        "Для OVERLORD укажите организацию создаваемого потока.");
             }
-            var bearerToken = organizationContext.getBearerToken()
-                    .orElseThrow(() -> new AccessDeniedException(
-                            "Не удалось подтвердить полномочия OVERLORD."));
-            var organization = organizationDirectory.getOrganization(
-                    requestedOrganizationId, bearerToken);
+            return null;
+        }
+        if (!organizationContext.isOverlord()) {
+            throw new AccessDeniedException(
+                    "Только OVERLORD может создать поток в выбранной организации.");
+        }
+        var bearerToken = organizationContext.getBearerToken()
+                .orElseThrow(() -> new AccessDeniedException(
+                        "Не удалось подтвердить полномочия OVERLORD."));
+        return organizationDirectory.getOrganization(requestedOrganizationId, bearerToken);
+    }
+
+    private void applyOrganization(Stream stream, UUID requestedOrganizationId,
+                                   OrganizationInfo organization) {
+        if (requestedOrganizationId != null) {
             stream.setOrganizationId(organization.id());
             stream.setOrganizationName(organization.name());
             return;
         }
-        if (organizationContext.isOverlord()) {
-            throw new IllegalArgumentException(
-                    "Для OVERLORD укажите организацию создаваемого потока.");
-        }
         organizationContext.getOrganizationId().ifPresent(stream::setOrganizationId);
         organizationContext.getOrganizationName().ifPresent(stream::setOrganizationName);
+    }
+
+    private StreamDto existingStreamDto(Stream existing, UUID requestedOrganizationId) {
+        if (requestedOrganizationId != null) {
+            if (!requestedOrganizationId.equals(existing.getOrganizationId())) {
+                throw new AccessDeniedException(
+                        "Идентификатор запроса уже использован для другой организации.");
+            }
+        } else {
+            organizationContext.checkOrganizationAccess(existing.getOrganizationId());
+        }
+        return streamMapper.mapToDto(existing);
     }
 }
