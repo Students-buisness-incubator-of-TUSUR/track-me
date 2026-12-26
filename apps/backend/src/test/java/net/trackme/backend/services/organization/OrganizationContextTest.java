@@ -39,10 +39,18 @@ class OrganizationContextTest {
   }
 
   @Test
+  void readsBearerTokenFromJwt() {
+    authenticate(ORGANIZATION_A, "Организация А", "ROLE_TRACKER");
+
+    assertThat(context.getBearerToken()).contains("token");
+  }
+
+  @Test
   void missingJwtMeansUnscopedAccess() {
     authenticateWithMockUser("ROLE_ADMIN");
 
     assertThat(context.getOrganizationId()).isEmpty();
+    assertThat(context.getBearerToken()).isEmpty();
     assertThat(context.isOverlord()).isFalse();
     assertThatCode(() -> context.checkOrganizationAccess(ORGANIZATION_B))
         .doesNotThrowAnyException();

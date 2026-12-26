@@ -56,6 +56,17 @@ public class OrganizationContext {
     }
 
     /**
+     * Возвращает bearer-токен текущего JWT-пользователя для внутренних вызовов сервисов.
+     *
+     * @return токен или пустой {@link Optional}, если запрос не содержит JWT
+     */
+    public Optional<String> getBearerToken() {
+        return getJwtAuthentication()
+                .map(token -> token.getToken().getTokenValue())
+                .filter(value -> value != null && !value.isBlank());
+    }
+
+    /**
      * Проверяет, является ли текущий пользователь OVERLORD.
      *
      * @return {@code true}, если пользователь имеет роль OVERLORD
