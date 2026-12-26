@@ -1,11 +1,13 @@
 package net.trackme.backend.usecases;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -17,12 +19,15 @@ import net.trackme.backend.rest.api.stream.StreamCreateDto;
 import net.trackme.backend.rest.api.stream.StreamUpdateDto;
 import net.trackme.backend.services.nti.NtiMarketService;
 import net.trackme.backend.services.organization.OrganizationContext;
+import net.trackme.backend.services.organization.OrganizationDirectory;
+import net.trackme.backend.services.organization.OrganizationInfo;
 import net.trackme.backend.services.stream.MutableStreamService;
 import net.trackme.commons.filters.FilterRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
 
 /**
  * Тесты организационной области в административном API потоков.
@@ -43,8 +48,10 @@ class StreamAdminUseCaseOrganizationTest {
 
   private final OrganizationContext organizationContext = mock(OrganizationContext.class);
 
+  private final OrganizationDirectory organizationDirectory = mock(OrganizationDirectory.class);
+
   private final StreamAdminUseCase useCase = new StreamAdminUseCase(
-      streamMapper, streamService, ntiMarketService, organizationContext);
+      streamMapper, streamService, ntiMarketService, organizationContext, organizationDirectory);
 
   @Test
   void createStreamAssignsCurrentOrganization() {
@@ -60,6 +67,68 @@ class StreamAdminUseCaseOrganizationTest {
 
     assertThat(stream.getOrganizationId()).isEqualTo(ORGANIZATION_ID);
     assertThat(stream.getOrganizationName()).isEqualTo(ORGANIZATION_NAME);
+    verifyNoInteractions(organizationDirectory);
+  }
+
+  @Test
+  void overlordCreatesStreamInSelectedOrganization() {
+    var targetOrganization = UUID.randomUUID();
+    var targetName = "ТУСУР";
+    var dto = createDto(targetOrganization);
+    var stream = new Stream();
+    when(streamMapper.mapFromDto(dto)).thenReturn(stream);
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.of("overlord-token"));
+    when(organizationDirectory.getOrganization(targetOrganization, "overlord-token"))
+        .thenReturn(new OrganizationInfo(targetOrganization, targetName));
+    when(ntiMarketService.getNtiMarkets(anyList())).thenReturn(List.of());
+    when(streamService.create(stream)).thenReturn(stream);
+
+    useCase.createStream(dto);
+
+    assertThat(stream.getOrganizationId()).isEqualTo(targetOrganization);
+    assertThat(stream.getOrganizationName()).isEqualTo(targetName);
+    verify(organizationDirectory).getOrganization(targetOrganization, "overlord-token");
+  }
+
+  @Test
+  void overlordWithoutSelectedOrganizationIsRejected() {
+    var dto = createDto(null);
+    var stream = new Stream();
+    when(streamMapper.mapFromDto(dto)).thenReturn(stream);
+    when(organizationContext.isOverlord()).thenReturn(true);
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("организацию");
+    verifyNoInteractions(organizationDirectory);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+  }
+
+  @Test
+  void nonOverlordCannotChooseOrganizationOnCreate() {
+    var dto = createDto(ORGANIZATION_ID);
+    var stream = new Stream();
+    when(streamMapper.mapFromDto(dto)).thenReturn(stream);
+    when(organizationContext.isOverlord()).thenReturn(false);
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(organizationDirectory);
+    verify(streamService, org.mockito.Mockito.never()).create(any());
+  }
+
+  @Test
+  void overlordRequiresJwtTokenToResolveOrganization() {
+    var dto = createDto(ORGANIZATION_ID);
+    var stream = new Stream();
+    when(streamMapper.mapFromDto(dto)).thenReturn(stream);
+    when(organizationContext.isOverlord()).thenReturn(true);
+    when(organizationContext.getBearerToken()).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> useCase.createStream(dto))
+        .isInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(organizationDirectory);
   }
 
   @Test
@@ -117,6 +186,11 @@ class StreamAdminUseCaseOrganizationTest {
   }
 
   private static StreamCreateDto createDto() {
-    return new StreamCreateDto("Поток", null, null, List.of(), null, java.time.LocalDate.of(2027, 1, 1), null, null);
+    return createDto(null);
+  }
+
+  private static StreamCreateDto createDto(UUID organizationId) {
+    return new StreamCreateDto("Поток", null, null, List.of(), null,
+        java.time.LocalDate.of(2027, 1, 1), null, null, organizationId);
   }
 }

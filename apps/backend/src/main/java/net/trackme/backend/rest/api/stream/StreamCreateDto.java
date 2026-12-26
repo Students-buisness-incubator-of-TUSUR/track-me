@@ -32,6 +32,9 @@ public record StreamCreateDto(
         @Schema(description = "Количество встреч в потоке", defaultValue = "10")
         Integer meetingsCount,
         @Schema(description = "Этапы трекинга")
-        List<TrackingStage> trackingStages
+        List<TrackingStage> trackingStages,
+        @Schema(description = "Идентификатор организации. Может задаваться только OVERLORD "
+                + "для создания потока в выбранной организации")
+        UUID organizationId
 ) {
 }
