@@ -1,6 +1,7 @@
 package net.trackme.backend.services.organization;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,20 +29,49 @@ public class SsoOrganizationDirectory implements OrganizationDirectory {
   @Autowired
   public SsoOrganizationDirectory(
       RestClient.Builder builder,
-      @Value("${SSO_URI:http://localhost:9000}") String ssoUri) {
-    this(createClient(builder, ssoUri));
+      @Value("${SSO_URI:http://localhost:9000}") String ssoUri,
+      @Value("${SSO_ALLOW_INSECURE_HTTP:false}") boolean allowInsecureHttp) {
+    this(createClient(builder, ssoUri, allowInsecureHttp));
   }
 
   SsoOrganizationDirectory(RestClient restClient) {
     this.restClient = restClient;
   }
 
-  private static RestClient createClient(RestClient.Builder builder, String ssoUri) {
+  private static RestClient createClient(RestClient.Builder builder, String ssoUri,
+                                         boolean allowInsecureHttp) {
+    var baseUrl = validateBaseUrl(ssoUri, allowInsecureHttp);
     var factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofSeconds(3));
     factory.setReadTimeout(Duration.ofSeconds(5));
-    var baseUrl = StringUtils.trimTrailingCharacter(ssoUri.trim(), '/');
     return builder.baseUrl(baseUrl).requestFactory(factory).build();
+  }
+
+  private static String validateBaseUrl(String ssoUri, boolean allowInsecureHttp) {
+    if (ssoUri == null || ssoUri.isBlank()) {
+      throw new IllegalStateException("SSO_URI не задан.");
+    }
+    var trimmed = ssoUri.trim();
+    URI uri;
+    try {
+      uri = URI.create(trimmed);
+    } catch (IllegalArgumentException exception) {
+      throw new IllegalStateException("SSO_URI имеет некорректный формат.", exception);
+    }
+    var scheme = uri.getScheme();
+    if (uri.getHost() == null || uri.getHost().isBlank()) {
+      throw new IllegalStateException("SSO_URI должен содержать хост.");
+    }
+    if ("https".equalsIgnoreCase(scheme)
+        || ("http".equalsIgnoreCase(scheme) && allowInsecureHttp)) {
+      return StringUtils.trimTrailingCharacter(trimmed, '/');
+    }
+    if ("http".equalsIgnoreCase(scheme)) {
+      throw new IllegalStateException(
+          "SSO_URI должен использовать HTTPS. Для локальной разработки задайте "
+              + "SSO_ALLOW_INSECURE_HTTP=true.");
+    }
+    throw new IllegalStateException("SSO_URI должен использовать схему HTTPS.");
   }
 
   @Override

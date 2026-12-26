@@ -1,6 +1,7 @@
 package net.trackme.backend.services.organization;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -33,6 +34,27 @@ class SsoOrganizationDirectoryTest {
     var builder = RestClient.builder().baseUrl("http://localhost");
     server = MockRestServiceServer.bindTo(builder).build();
     directory = new SsoOrganizationDirectory(builder.build());
+  }
+
+  @Test
+  void requiresHttpsForSsoUriUnlessInsecureHttpIsExplicitlyAllowed() {
+    assertThatCode(() -> new SsoOrganizationDirectory(
+        RestClient.builder(), "https://sso.example", false))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> new SsoOrganizationDirectory(
+        RestClient.builder(), "http://host.docker.internal:9000", true))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(
+        RestClient.builder(), "http://host.docker.internal:9000", false))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("HTTPS");
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(
+        RestClient.builder(), "ftp://sso.example", true))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> new SsoOrganizationDirectory(
+        RestClient.builder(), "https:///without-host", false))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("хост");
   }
 
   @Test

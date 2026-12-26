@@ -1,3 +1,5 @@
+SSO_URI: https://sso.test
+
 logging:
   level:
     net:

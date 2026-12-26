@@ -91,6 +91,7 @@ services:
       - BACKEND_URI=http://localhost
       - FRONTEND_URI=http://localhost
       - SSO_URI=http://host.docker.internal:9000
+      - SSO_ALLOW_INSECURE_HTTP=true
     platform: linux/amd64
     restart: always
     env_file:

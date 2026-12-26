@@ -122,6 +122,7 @@ trackme-client-gateway :8081
 |---|---|---|
 | `SPRING_PROFILES_ACTIVE` | `docker-local` | Активный Spring-профиль |
 | `SSO_URI` | `http://host.docker.internal:9000` | Внутренний адрес SSO для OIDC discovery |
+| `SSO_ALLOW_INSECURE_HTTP` | `true` (только `trackme-backend`) | Явное разрешение HTTP к SSO для локального стенда; по умолчанию `false`, в production нужен HTTPS |
 | `BACKEND_URI` | `http://localhost` | Публичный адрес (через Nginx) |
 | `AFTER_LOGIN_URL` | `http://localhost` | Fallback-редирект после логина |
 | `AFTER_LOGOUT_URI` | `http://localhost` | Редирект после логаута |
