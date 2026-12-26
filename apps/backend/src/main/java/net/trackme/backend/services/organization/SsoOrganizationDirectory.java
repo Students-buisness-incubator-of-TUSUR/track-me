@@ -62,9 +62,14 @@ public class SsoOrganizationDirectory implements OrganizationDirectory {
           || response.name() == null
           || response.name().isBlank()
           || response.id() == null
+          || response.status() == null
+          || response.expired() == null
           || !organizationId.toString().equalsIgnoreCase(response.id())) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
             "SSO вернул некорректные данные организации.");
+      }
+      if (!"ACTIVE".equals(response.status()) || response.expired()) {
+        throw new IllegalArgumentException("Организация недоступна.");
       }
       return new OrganizationInfo(organizationId, response.name().trim());
     } catch (RestClientException exception) {
@@ -74,6 +79,6 @@ public class SsoOrganizationDirectory implements OrganizationDirectory {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record OrganizationResponse(String id, String name) {
+  private record OrganizationResponse(String id, String name, String status, Boolean expired) {
   }
 }
