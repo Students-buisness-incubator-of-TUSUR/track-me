@@ -3,6 +3,7 @@ package net.trackme.backend.usecases;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.trackme.backend.domain.NTIMarket;
 import net.trackme.backend.domain.Stream;
 import net.trackme.backend.domain.TrackingStage;
 import net.trackme.backend.domain.spec.StreamSpecification;
@@ -10,6 +11,7 @@ import net.trackme.backend.mapping.StreamMapper;
 import net.trackme.backend.rest.api.stream.StreamCreateDto;
 import net.trackme.backend.rest.api.stream.StreamDto;
 import net.trackme.backend.rest.api.stream.StreamUpdateDto;
+import net.trackme.backend.services.exceptions.StreamRequestConflictException;
 import net.trackme.backend.services.nti.NtiMarketService;
 import net.trackme.backend.services.organization.OrganizationContext;
 import net.trackme.backend.services.organization.OrganizationDirectory;
@@ -26,7 +28,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -61,22 +66,13 @@ public class StreamAdminUseCase {
         var requestedOrganizationId = streamCreateDto.organizationId();
         var organization = resolveOrganization(requestedOrganizationId);
         var requestId = streamCreateDto.requestId();
+        var streamEntity = buildStreamEntity(streamCreateDto, requestedOrganizationId, organization);
         if (requestId != null) {
             var existing = streamService.findByRequestId(requestId);
             if (existing.isPresent()) {
-                return existingStreamDto(existing.get(), requestedOrganizationId);
+                return existingStreamDto(existing.get(), requestedOrganizationId, streamEntity);
             }
         }
-
-        var streamEntity = streamMapper.mapFromDto(streamCreateDto);
-        streamEntity.setRequestId(requestId);
-        if (streamCreateDto.trackingStages() != null || streamCreateDto.trackStartDate() == null) {
-            var stages = streamCreateDto.trackingStages();
-            applyTrackingStages(streamEntity, stages == null ? List.of() : stages);
-        }
-        applyOrganization(streamEntity, requestedOrganizationId, organization);
-        var ntiMarkets = ntiMarketService.getNtiMarkets(streamCreateDto.ntiMarketIds());
-        streamEntity.addNtiMarkets(ntiMarkets);
 
         try {
             var savedStream = streamService.create(streamEntity);
@@ -88,7 +84,7 @@ public class StreamAdminUseCase {
             }
             var existing = streamService.findByRequestId(requestId)
                     .orElseThrow(() -> exception);
-            return existingStreamDto(existing, requestedOrganizationId);
+            return existingStreamDto(existing, requestedOrganizationId, streamEntity);
         }
     }
 
@@ -205,7 +201,22 @@ public class StreamAdminUseCase {
         organizationContext.getOrganizationName().ifPresent(stream::setOrganizationName);
     }
 
-    private StreamDto existingStreamDto(Stream existing, UUID requestedOrganizationId) {
+    private Stream buildStreamEntity(StreamCreateDto dto, UUID requestedOrganizationId,
+                                     OrganizationInfo organization) {
+        var streamEntity = streamMapper.mapFromDto(dto);
+        streamEntity.setRequestId(dto.requestId());
+        if (dto.trackingStages() != null || dto.trackStartDate() == null) {
+            var stages = dto.trackingStages();
+            applyTrackingStages(streamEntity, stages == null ? List.of() : stages);
+        }
+        applyOrganization(streamEntity, requestedOrganizationId, organization);
+        var ntiMarkets = ntiMarketService.getNtiMarkets(dto.ntiMarketIds());
+        streamEntity.addNtiMarkets(ntiMarkets);
+        return streamEntity;
+    }
+
+    private StreamDto existingStreamDto(Stream existing, UUID requestedOrganizationId,
+                                        Stream candidate) {
         if (requestedOrganizationId != null) {
             if (!requestedOrganizationId.equals(existing.getOrganizationId())) {
                 throw new AccessDeniedException(
@@ -214,6 +225,43 @@ public class StreamAdminUseCase {
         } else {
             organizationContext.checkOrganizationAccess(existing.getOrganizationId());
         }
+        if (!hasSameCreationPayload(existing, candidate)) {
+            throw new StreamRequestConflictException(
+                    "Поток с этим идентификатором запроса уже создан с другими данными.");
+        }
         return streamMapper.mapToDto(existing);
+    }
+
+    private static boolean hasSameCreationPayload(Stream existing, Stream candidate) {
+        return Objects.equals(existing.getName(), candidate.getName())
+                && Objects.equals(existing.getStartDate(), candidate.getStartDate())
+                && Objects.equals(existing.getEndDate(), candidate.getEndDate())
+                && Objects.equals(existing.getTrackStartDate(), candidate.getTrackStartDate())
+                && Objects.equals(existing.getDescription(), candidate.getDescription())
+                && Objects.equals(existing.getMeetingsCount(), candidate.getMeetingsCount())
+                && normalizedTrackingStages(existing.getTrackingStages())
+                        .equals(normalizedTrackingStages(candidate.getTrackingStages()))
+                && ntiMarketIds(existing.getNtiMarkets())
+                        .equals(ntiMarketIds(candidate.getNtiMarkets()));
+    }
+
+    private static List<TrackingStage> normalizedTrackingStages(List<TrackingStage> stages) {
+        if (stages == null) {
+            return List.of();
+        }
+        return stages.stream()
+                .sorted(Comparator.comparing(TrackingStage::startDate)
+                        .thenComparing(TrackingStage::endDate))
+                .toList();
+    }
+
+    private static Set<UUID> ntiMarketIds(Set<NTIMarket> markets) {
+        if (markets == null) {
+            return Set.of();
+        }
+        return markets.stream()
+                .map(NTIMarket::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
     }
 }
