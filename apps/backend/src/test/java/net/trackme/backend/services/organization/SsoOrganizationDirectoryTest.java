@@ -112,11 +112,43 @@ class SsoOrganizationDirectoryTest {
     server.reset();
     server.expect(requestTo("http://localhost/api/v1/organizations/" + ORGANIZATION_ID))
         .andRespond(withSuccess("""
-            {"id": "%s", "name": "Чужая организация"}
+            {"id": "%s", "name": "Чужая организация", "status": "ACTIVE", "expired": false}
             """.formatted(otherId), MediaType.APPLICATION_JSON));
     assertThatThrownBy(() -> directory.getOrganization(ORGANIZATION_ID, "token"))
         .isInstanceOfSatisfying(ResponseStatusException.class,
             exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+    server.verify();
+
+    server.reset();
+    server.expect(requestTo("http://localhost/api/v1/organizations/" + ORGANIZATION_ID))
+        .andRespond(withSuccess("""
+            {"id": "%s", "name": "Без статуса", "expired": false}
+            """.formatted(ORGANIZATION_ID), MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> directory.getOrganization(ORGANIZATION_ID, "token"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+    server.verify();
+  }
+
+  @Test
+  void rejectsBlockedOrExpiredOrganization() {
+    server.expect(requestTo("http://localhost/api/v1/organizations/" + ORGANIZATION_ID))
+        .andRespond(withSuccess("""
+            {"id": "%s", "name": "ТУСУР", "status": "BLOCKED", "expired": false}
+            """.formatted(ORGANIZATION_ID), MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> directory.getOrganization(ORGANIZATION_ID, "token"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Организация недоступна.");
+    server.verify();
+
+    server.reset();
+    server.expect(requestTo("http://localhost/api/v1/organizations/" + ORGANIZATION_ID))
+        .andRespond(withSuccess("""
+            {"id": "%s", "name": "ТУСУР", "status": "ACTIVE", "expired": true}
+            """.formatted(ORGANIZATION_ID), MediaType.APPLICATION_JSON));
+    assertThatThrownBy(() -> directory.getOrganization(ORGANIZATION_ID, "token"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Организация недоступна.");
     server.verify();
   }
 }
