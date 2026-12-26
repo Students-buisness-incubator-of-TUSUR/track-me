@@ -35,6 +35,8 @@ public record StreamCreateDto(
         List<TrackingStage> trackingStages,
         @Schema(description = "Идентификатор организации. Может задаваться только OVERLORD "
                 + "для создания потока в выбранной организации")
-        UUID organizationId
+        UUID organizationId,
+        @Schema(description = "Идентификатор попытки создания для идемпотентного повтора запроса")
+        UUID requestId
 ) {
 }

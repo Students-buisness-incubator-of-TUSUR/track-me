@@ -8,11 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface StreamRepository extends JpaRepository<Stream, UUID>, JpaSpecificationExecutor<Stream> {
 
     List<Stream> findAllByOrganizationId(UUID organizationId);
+
+    Optional<Stream> findByRequestId(UUID requestId);
 
     /**
      * Обновляет денормализованное название организации во всех её потоках.
