@@ -140,7 +140,7 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
                         assertThat(workbook.getSheetAt(0).getRow(2).getCell(3).getStringCellValue()).isEqualTo("01");
                     }
                 })
-                .andExpect(workbookContains("Номер встречи", "/teamcard/" + teamId,
+                .andExpect(workbookContains("Номер встречи", "Открыть команду", "Открыть встречу", "/teamcard/" + teamId,
                         "'  =1+1", "Поток; \"А\"", "https://example.org/meeting"));
     }
 
@@ -162,6 +162,9 @@ class WeeklyTeamReportControllerTest extends BaseApplicationTest {
             for (var row : sheet) {
                 for (var cell : row) {
                     text.append(formatter.formatCellValue(cell)).append('\n');
+                    if (cell.getHyperlink() != null) {
+                        text.append(cell.getHyperlink().getAddress()).append('\n');
+                    }
                 }
             }
             return text.toString();

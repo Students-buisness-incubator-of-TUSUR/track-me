@@ -55,7 +55,7 @@ public final class WeeklyTeamReportExcelGenerator {
             }
 
             for (int column = 0; column < headers.size(); column++) {
-                sheet.setColumnWidth(column, (column >= 4 ? 55 : 28) * 256);
+                sheet.setColumnWidth(column, 28 * 256);
             }
             workbook.write(output);
             return output.toByteArray();
@@ -78,6 +78,7 @@ public final class WeeklyTeamReportExcelGenerator {
         if (column >= 4 && (value.startsWith("https://") || value.startsWith("http://"))) {
             var link = cell.getSheet().getWorkbook().getCreationHelper().createHyperlink(HyperlinkType.URL);
             link.setAddress(value);
+            cell.setCellValue(lowGrade || column == 5 ? "Открыть команду" : "Открыть встречу");
             cell.setHyperlink(link);
         }
     }
