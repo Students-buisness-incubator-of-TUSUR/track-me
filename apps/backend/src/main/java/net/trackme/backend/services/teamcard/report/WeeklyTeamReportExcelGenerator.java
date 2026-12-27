@@ -27,7 +27,6 @@ public final class WeeklyTeamReportExcelGenerator {
             var records = parser.iterator();
             var headers = records.next();
             var sheet = workbook.createSheet("Еженедельная сводка");
-            sheet.trackAllColumnsForAutoSizing();
             var styles = new TeamCardsReportExcelGenerator.Styles(workbook);
 
             var titleRow = sheet.createRow(0);
@@ -56,8 +55,7 @@ public final class WeeklyTeamReportExcelGenerator {
             }
 
             for (int column = 0; column < headers.size(); column++) {
-                sheet.autoSizeColumn(column);
-                sheet.setColumnWidth(column, Math.min(sheet.getColumnWidth(column) + 1024, 255 * 256));
+                sheet.setColumnWidth(column, (column >= 4 ? 55 : 28) * 256);
             }
             workbook.write(output);
             return output.toByteArray();
