@@ -25,7 +25,7 @@ FROM eclipse-temurin:25-jre-alpine
 
 WORKDIR /app
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup && apk add --no-cache curl
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup && apk add --no-cache curl fontconfig font-dejavu
 
 # Копируем собранный jar-файл из build-образа
 COPY --from=builder /app/apps/backend/build/libs/backend-*.jar app.jar
